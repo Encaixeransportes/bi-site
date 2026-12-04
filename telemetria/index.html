@@ -1,0 +1,2249 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Telemetria — Encaixe</title>
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="icon" type="image/png" sizes="64x64" href="../favicon.png">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;background:#F2F8FE;color:#0A2A4E;font-family:'Barlow','Segoe UI',Arial,sans-serif}
+.portal-nav{display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:#06203D;padding:8px 24px}
+.portal-nav a{color:#B9D3EA;text-decoration:none;font-size:13px;font-weight:600;padding:6px 14px;border-radius:999px}
+.portal-nav a.on{background:#24A6F9;color:#0A2A4E}
+.portal-nav a:hover:not(.on){color:#FFFFFF}
+.portal-nav .usuario{margin-left:auto;display:inline-flex;align-items:center;gap:8px;color:#FFFFFF;font-size:13px;font-weight:600;padding-right:4px}
+.portal-nav .usuario[hidden]{display:none}
+.portal-nav .usuario i{font-style:normal;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:#24A6F9;color:#0A2A4E;font-size:11px;font-weight:800;letter-spacing:.02em}
+.portal-nav .usuario:not([hidden])+.sair{margin-left:0}
+.portal-nav .sair{margin-left:auto;background:transparent;border:1px solid #3A5675;color:#B9D3EA;border-radius:999px;font:600 13px 'Barlow','Segoe UI',Arial,sans-serif;padding:5px 14px;cursor:pointer}
+.portal-nav .sair[hidden]{display:none}
+.acesso{position:fixed;inset:0;z-index:50;background:#F2F8FE;display:flex;align-items:center;justify-content:center;padding:24px}
+.acesso[hidden]{display:none}
+.acesso>div{max-width:460px;background:#FFFFFF;border:1px solid #DCEBF8;border-radius:18px;padding:28px;text-align:center;box-shadow:0 4px 14px rgba(10,42,78,.08)}
+.acesso h2{font-family:'Barlow Condensed','Segoe UI',sans-serif;font-size:26px;margin:0 0 8px;color:#0A2A4E}
+.acesso p{margin:0;color:#3A5675;font-size:15px;line-height:1.5}
+.acesso-logo{font-family:'Barlow Condensed','Segoe UI',sans-serif;font-weight:800;font-size:22px;letter-spacing:.06em;color:#0A2A4E;margin-bottom:18px;line-height:1}
+.acesso-logo span{display:block;font-weight:600;font-size:11px;letter-spacing:.32em;color:#0F6FB8;margin-top:4px}
+.acesso form{display:flex;flex-direction:column;gap:10px;margin-top:20px}
+.acesso form[hidden]{display:none}
+.acesso input{border:1px solid #B9D3EA;border-radius:999px;padding:11px 16px;font:15px 'Barlow','Segoe UI',Arial,sans-serif;color:#0A2A4E}
+.acesso input:focus{outline:2px solid #24A6F9;border-color:#24A6F9}
+.acesso button{border:0;border-radius:999px;background:#24A6F9;color:#0A2A4E;font:700 15px 'Barlow','Segoe UI',Arial,sans-serif;padding:11px 22px;cursor:pointer}
+.acesso small{color:#B3261E;font-size:13px;min-height:1em}
+@media (max-width:640px){.portal-nav{padding:8px 16px}.portal-nav .usuario span{display:none}}
+</style>
+</head>
+<body>
+<nav class="portal-nav" aria-label="BIs da Encaixe"><a href="../">Início</a><a href="../telemetria/" class="on">Telemetria</a><a href="../metas/">Metas de consumo</a><span class="usuario" hidden></span><button class="sair" hidden type="button">Sair</button></nav>
+<div id="acesso" class="acesso"><div><div class="acesso-logo">ENCAIXE<span>TRANSPORTES</span></div><h2>Carregando os dados…</h2><p>Um instante.</p><form hidden><input name="email" type="email" autocomplete="username" spellcheck="false" placeholder="E-mail" aria-label="E-mail"><input name="senha" type="password" autocomplete="current-password" placeholder="Senha" aria-label="Senha"><button type="submit">Entrar</button><small></small></form></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script>// Runtime mínimo que substitui o do Claude: guarda os cálculos (dash.calc),
+// as funções de desenho (dash.draw) e os filtros (dash.params).
+// Os dados entram por dash.__iniciar(datasets) depois de descriptografados.
+(function () {
+  const calcs = {};
+  const draws = {};
+  let dados = null;
+  let params = {};
+  const cache = new Map();
+  const usaParams = new Set();
+  let calculando = null;
+
+  function obter(id) {
+    if (dados && Object.prototype.hasOwnProperty.call(dados, id)) return dados[id];
+    if (cache.has(id)) return cache.get(id);
+    const c = calcs[id];
+    if (!c) throw new Error('Cálculo não encontrado: ' + id);
+    const anterior = calculando;
+    calculando = id;
+    const entradas = (c.inputs || []).map((i) => {
+      const v = obter(i);
+      if (usaParams.has(i)) usaParams.add(id);
+      return v;
+    });
+    const v = c.fn(...entradas);
+    calculando = anterior;
+    if (anterior && usaParams.has(id)) usaParams.add(anterior);
+    cache.set(id, v);
+    return v;
+  }
+
+  function desenhar(nome) {
+    const fn = draws[nome];
+    if (!fn) return;
+    document.querySelectorAll(`[data-draw="${nome}"]`).forEach((el) => {
+      try { fn(el); } catch (e) { console.error('Erro ao desenhar ' + nome, e); }
+    });
+  }
+
+  function desenharTudo() {
+    const vistos = new Set();
+    document.querySelectorAll('[data-draw]').forEach((el) => {
+      const n = el.dataset.draw;
+      if (!vistos.has(n)) { vistos.add(n); desenhar(n); }
+    });
+  }
+
+  function limparDependentesDeParams() {
+    for (const id of usaParams) cache.delete(id);
+  }
+
+  window.dash = {
+    calc(id, o) { calcs[id] = o; },
+    params() {
+      if (calculando) usaParams.add(calculando);
+      return params;
+    },
+    setParams(p) {
+      params = Object.assign({}, params, p);
+      for (const k of Object.keys(params)) if (params[k] === '' || params[k] == null) delete params[k];
+      limparDependentesDeParams();
+      if (dados) desenharTudo();
+    },
+    resetParams() {
+      params = {};
+      limparDependentesDeParams();
+      if (dados) desenharTudo();
+    },
+    data(id) {
+      if (!dados) return {status: 'loading', data: null};
+      try { return {status: 'ok', data: obter(id)}; }
+      catch (e) { console.error(e); return {status: 'error', data: null, error: String(e)}; }
+    },
+    draw(nome, fn) {
+      if (typeof fn === 'function') { draws[nome] = fn; if (dados) desenhar(nome); }
+      else if (dados) desenhar(nome);
+    },
+    onData() {},
+    colors: [],
+    __iniciar(ds) { dados = ds; cache.clear(); usaParams.clear(); desenharTudo(); }
+  };
+})();
+</script>
+<script>// Acesso por e-mail e senha. Os dados publicados ficam criptografados com uma chave
+// que muda a cada publicação; essa chave só pode ser aberta com a senha de um usuário
+// cadastrado. Nada de senha vai para servidor nenhum: tudo acontece no navegador.
+window.EncaixeAcesso = (function () {
+  const SESSAO = 'encaixe-bi-sessao';
+  const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const paraB64 = (u8) => btoa(String.fromCharCode(...u8));
+
+  async function idDe(email) {
+    const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('encaixe-bi:' + email));
+    return [...new Uint8Array(h)].map((x) => x.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function chaveDaSenha(senha, sal, iter) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({name: 'PBKDF2', salt: sal, iterations: iter, hash: 'SHA-256'}, base,
+      {name: 'AES-GCM', length: 256}, false, ['decrypt']);
+  }
+
+  async function descomprimir(buf) {
+    const s = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(s).text();
+  }
+
+  function lerSessao() { try { return JSON.parse(sessionStorage.getItem(SESSAO) || 'null'); } catch (e) { return null; } }
+  function gravarSessao(v) { try { v ? sessionStorage.setItem(SESSAO, JSON.stringify(v)) : sessionStorage.removeItem(SESSAO); } catch (e) {} }
+
+  async function acessos(url) {
+    const r = await fetch(url, {cache: 'no-store'});
+    if (!r.ok) throw new Error('arquivo');
+    return r.json();
+  }
+
+  async function entrar(urlAcessos, email, senha) {
+    const a = await acessos(urlAcessos);
+    const e = a.u[await idDe(email.trim().toLowerCase())];
+    if (!e) throw new Error('login');
+    const kek = await chaveDaSenha(senha, b64(e.s), a.iter);
+    let bruta;
+    try { bruta = new Uint8Array(await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64(e.i)}, kek, b64(e.k))); }
+    catch (x) { throw new Error('login'); }
+    gravarSessao({email: email.trim().toLowerCase(), k: paraB64(bruta), pub: a.pub});
+  }
+
+  async function abrir(url, sessao) {
+    const r = await fetch(url, {cache: 'no-store'});
+    if (!r.ok) throw new Error('arquivo');
+    const b = new Uint8Array(await r.arrayBuffer());
+    if (new TextDecoder().decode(b.slice(0, 4)) !== 'ENC2') throw new Error('formato');
+    const k = await crypto.subtle.importKey('raw', b64(sessao.k), 'AES-GCM', false, ['decrypt']);
+    let claro;
+    try { claro = await crypto.subtle.decrypt({name: 'AES-GCM', iv: b.slice(4, 16)}, k, b.slice(16)); }
+    catch (e) { throw new Error('sessao'); }
+    return JSON.parse(await descomprimir(claro));
+  }
+
+  function tela(titulo, texto, pedirLogin, urlAcessos, aoEntrar) {
+    const el = document.getElementById('acesso');
+    if (!el) return;
+    el.hidden = false;
+    el.querySelector('h2').textContent = titulo;
+    el.querySelector('p').textContent = texto;
+    const f = el.querySelector('form');
+    if (!f) return;
+    f.hidden = !pedirLogin;
+    if (!pedirLogin || f.dataset.ok) return;
+    f.dataset.ok = '1';
+    const msg = f.querySelector('small'), bt = f.querySelector('button');
+    f.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const email = f.elements.email.value, senha = f.elements.senha.value;
+      if (!email || !senha) { msg.textContent = 'Preencha e-mail e senha.'; return; }
+      bt.disabled = true; bt.textContent = 'Entrando…'; msg.textContent = '';
+      try { await entrar(urlAcessos, email, senha); f.elements.senha.value = ''; await aoEntrar(); }
+      catch (e) { msg.textContent = e.message === 'login' ? 'E-mail ou senha incorretos.' : 'Não foi possível entrar. Tente de novo em instantes.'; }
+      bt.disabled = false; bt.textContent = 'Entrar';
+    });
+    setTimeout(() => f.elements.email.focus(), 50);
+  }
+
+  // Nome para exibir, montado a partir do e-mail (gabriel.silverio@… → Gabriel Silverio).
+  function nomeDe(email) {
+    const local = String(email || '').split('@')[0];
+    const p = local.split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
+    return p.join(' ') || email;
+  }
+
+  function botaoSair(mostrar) {
+    const b = document.querySelector('.portal-nav .sair');
+    if (!b) return;
+    b.hidden = !mostrar;
+    const u = document.querySelector('.portal-nav .usuario');
+    const s = lerSessao();
+    if (u) {
+      u.hidden = !(mostrar && s && s.email);
+      if (!u.hidden) {
+        const nome = nomeDe(s.email);
+        u.title = s.email;
+        u.replaceChildren();
+        const av = document.createElement('i'); av.textContent = nome.split(' ').slice(0, 2).map((w) => w[0]).join('');
+        const t = document.createElement('span'); t.textContent = nome;
+        u.append(av, t);
+      }
+    }
+    b.onclick = () => { gravarSessao(null); location.reload(); };
+  }
+
+  // Devolve os dados abertos, pedindo login se preciso. `aoAbrir` recebe os dados.
+  async function carregar(urlDados, urlAcessos, aoAbrir) {
+    const tentar = async () => {
+      const s = lerSessao();
+      if (!s) {
+        botaoSair(false);
+        tela('Acesso aos BIs da Encaixe', 'Entre com seu e-mail e senha.', true, urlAcessos, tentar);
+        return;
+      }
+      try {
+        const d = await abrir(urlDados, s);
+        document.getElementById('acesso').hidden = true;
+        botaoSair(true);
+        if (aoAbrir) aoAbrir(d);
+      } catch (e) {
+        if (e.message === 'sessao') {
+          gravarSessao(null); botaoSair(false);
+          tela('Entre de novo', 'Os dados foram atualizados desde o seu último acesso. Entre com seu e-mail e senha.', true, urlAcessos, tentar);
+        } else {
+          tela('Não foi possível carregar os dados', 'Tente atualizar a página em alguns minutos.', false);
+        }
+      }
+    };
+    await tentar();
+  }
+
+  return {carregar};
+})();
+</script>
+<meta name="dash-one-writer">
+<style>
+#dash-root{--dash-gutter:0}
+.nc{--nc-navy:#0A2A4E;--nc-navy2:#0E3460;--nc-blue:#24A6F9;--nc-blue-l:#5CC6FF;--nc-blue-xl:#8FD0FC;--nc-blue-m:#0F6FB8;--nc-bg:#F2F8FE;--nc-card:#FFFFFF;--nc-line:#DCEBF8;--nc-fg:#0A2A4E;--nc-fg2:#3A5675;--nc-ok:#1F9D6B;--nc-warn:#E8A317;--nc-bad:#B3261E;
+  --nc-head:'Barlow Condensed','Segoe UI','Arial Narrow',Arial,sans-serif;--nc-text:'Barlow','Segoe UI',Arial,sans-serif;
+  background:var(--nc-bg);color:var(--nc-fg);font-family:var(--nc-text);font-size:14px;display:flex;flex-direction:column;min-height:100%}
+.nc-band{background:var(--nc-navy);color:#FFFFFF;display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:18px 24px}
+.nc-logo{font-family:var(--nc-head);font-weight:800;font-size:22px;letter-spacing:.06em;color:#FFFFFF;line-height:1;padding-right:20px;border-right:1px solid var(--nc-navy2)}
+.nc-logo span{display:block;font-weight:600;font-size:11px;letter-spacing:.32em;color:var(--nc-blue-xl);margin-top:4px}
+.nc-title{font-family:var(--nc-head);font-weight:700;font-size:28px;text-transform:uppercase;letter-spacing:.02em;margin:0;color:#FFFFFF;line-height:1.1}
+.nc-body{display:flex;flex-direction:column;gap:20px;padding:20px 24px 28px}
+.nc-eyebrow{font-family:var(--nc-text);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.14em;color:var(--nc-blue-m);margin:0 0 6px}
+.nc-lead{font-size:16px;margin:0;max-width:80ch;color:var(--nc-fg)}
+.nc-lead b{color:var(--nc-blue-m)}
+.nc-muted{color:var(--nc-fg2);font-size:12px;margin:4px 0 0}
+.nc-card{background:var(--nc-card);border:1px solid var(--nc-line);border-radius:18px;padding:20px;box-shadow:0 1px 2px rgba(10,42,78,.04),0 4px 14px rgba(10,42,78,.05)}
+.nc-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px}
+.nc-tile-l{font-size:12px;color:var(--nc-fg2);font-weight:500}
+.nc-tile-v{font-family:var(--nc-head);font-weight:700;font-size:40px;line-height:1.05;color:var(--nc-navy);font-variant-numeric:tabular-nums;margin-top:6px}
+.nc-tile-s{font-size:12px;color:var(--nc-fg2);margin-top:4px;font-variant-numeric:tabular-nums}
+.nc-tile-s b{color:var(--nc-blue-m)}
+.nc-h2{font-family:var(--nc-text);font-size:17px;font-weight:700;margin:0;color:var(--nc-navy)}
+.nc-chart{position:relative;min-height:320px;margin-top:14px}
+.nc-chart svg text{fill:var(--nc-fg2);font-family:var(--nc-text);font-size:12px}
+.nc-chart .nc-lbl{fill:var(--nc-fg)}
+.nc-chart .nc-val{fill:var(--nc-navy);font-weight:700}
+.nc-chart .domain{display:none}
+.nc-chart .tick line{stroke:var(--nc-line)}
+.nc-legend{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.nc-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid #B9D3EA;background:#FFFFFF;color:var(--nc-fg);border-radius:999px;padding:4px 12px;font-size:12px}
+.nc-sw{display:inline-block;width:10px;height:10px;border-radius:3px}
+.nc-tip{position:absolute;pointer-events:none;background:#FFFFFF;border:1px solid var(--nc-line);box-shadow:0 6px 18px rgba(10,42,78,.12);border-radius:12px;padding:8px 12px;font-size:12px;color:var(--nc-fg);max-width:260px;line-height:1.45;z-index:2}
+.nc-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}
+.nc-wrap{overflow-x:auto;margin-top:14px;border-radius:12px;border:1px solid var(--nc-line)}
+.nc-table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums;color:var(--nc-fg)}
+.nc-table th{text-align:right;padding:9px 10px;background:var(--nc-navy);color:#FFFFFF;font-weight:600;white-space:nowrap;position:sticky;top:0}
+.nc-table td{text-align:right;padding:7px 10px;white-space:nowrap;border-bottom:1px solid var(--nc-line)}
+.nc-table tbody tr:nth-child(odd){background:#FFFFFF}
+.nc-table tbody tr:nth-child(even){background:var(--nc-bg)}
+.nc-table th.l,.nc-table td.l{text-align:left}
+.nc-table td.nc-bad{color:var(--nc-bad);background:rgba(179,38,30,.10);font-weight:700}
+.nc-table td.nc-warn{color:var(--nc-fg);background:rgba(232,163,23,.22);font-weight:600}
+.nc-table tr.nc-dim td{color:var(--nc-fg2)}
+.nc-table td.nc-ind{font-weight:700;color:var(--nc-blue-m)}
+.nc-details summary{cursor:pointer;display:inline-flex;border:1px solid #B9D3EA;background:#FFFFFF;color:var(--nc-fg);border-radius:999px;padding:6px 16px;font-weight:600;font-size:13px;list-style:none}
+.nc-details[open] summary{background:var(--nc-blue);border-color:var(--nc-blue);color:var(--nc-navy);font-weight:700}
+.nc-details ul{margin:14px 0 0;padding-left:20px;color:var(--nc-fg)}
+.nc-details li{margin:5px 0}
+[data-dash-source-state=refreshing]{opacity:.5}
+
+.nc-period{margin-left:auto;background:var(--nc-navy2);border-radius:999px;padding:8px 16px;display:flex;align-items:center;gap:10px;color:#FFFFFF;font-size:13px}
+.nc-period small{color:var(--nc-blue-xl);text-transform:uppercase;letter-spacing:.12em;font-size:11px;font-weight:600}
+.nc-period b{font-family:var(--nc-head);font-size:18px;font-weight:700;letter-spacing:.02em}
+.nc-hero{display:grid;grid-template-columns:minmax(260px,1.3fr) repeat(auto-fit,minmax(170px,1fr));gap:16px}
+.nc-hero-main{background:var(--nc-navy);border-color:var(--nc-navy);color:#FFFFFF;display:flex;flex-direction:column;justify-content:center}
+.nc-hero-main .nc-eyebrow{color:var(--nc-blue-xl)}
+.nc-hero-v{font-family:var(--nc-head);font-weight:800;font-size:64px;line-height:1;color:var(--nc-blue);font-variant-numeric:tabular-nums}
+.nc-hero-v small{font-size:24px;color:#FFFFFF;font-weight:600;margin-left:6px}
+.nc-hero-s{font-size:13px;color:var(--nc-blue-xl);margin-top:8px}
+.nc-hero-s b{color:#FFFFFF}
+.nc-sec{font-family:var(--nc-head);font-weight:700;font-size:20px;text-transform:uppercase;letter-spacing:.04em;color:var(--nc-navy);margin:8px 0 0;border-left:4px solid var(--nc-blue);padding-left:10px}
+.nc-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px;margin-top:14px}
+.nc-pair h3{font-size:13px;font-weight:700;margin:0 0 6px;text-transform:uppercase;letter-spacing:.08em}
+.nc-pair h3.ok{color:var(--nc-ok)}
+.nc-pair h3.bad{color:var(--nc-bad)}
+.nc-list{position:relative;min-height:300px}
+.nc-list svg text{fill:var(--nc-fg2);font-family:var(--nc-text);font-size:12px}
+.nc-list .nc-lbl{fill:var(--nc-fg)}
+.nc-list .nc-val{fill:var(--nc-navy);font-weight:700}
+.nc-seg{display:inline-flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+.nc-seg button{font-family:var(--nc-text);border:1px solid #B9D3EA;background:#FFFFFF;color:var(--nc-fg);border-radius:999px;padding:6px 14px;font-size:13px;cursor:pointer}
+.nc-seg button.on{background:var(--nc-blue);border-color:var(--nc-blue);color:var(--nc-navy);font-weight:700}
+.nc-chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700}
+.nc-chip.bad{background:rgba(179,38,30,.10);color:var(--nc-bad)}
+.nc-chip.warn{background:rgba(232,163,23,.22);color:var(--nc-fg)}
+.nc-filtros{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#FFFFFF;border-bottom:1px solid var(--nc-line);padding:12px 24px}
+.nc-filtros .nc-eyebrow{margin:0 6px 0 0}
+.nc-sel{font-family:var(--nc-text);font-size:13px;color:var(--nc-fg);background-color:#FFFFFF;border:1px solid #B9D3EA;border-radius:999px;padding:6px 14px;min-width:150px;cursor:pointer}
+.nc-sel.on{background-color:var(--nc-blue);border-color:var(--nc-blue);color:var(--nc-navy);font-weight:700}
+.nc-btn{font-family:var(--nc-text);font-size:13px;color:var(--nc-fg);background:#FFFFFF;border:1px solid #B9D3EA;border-radius:999px;padding:6px 14px;cursor:pointer}
+.nc-btn:hover{background:var(--nc-bg)}
+
+.nc-hero .nc-tile-v{white-space:nowrap}
+@media (min-width: 900px){.nc-hero .nc-wide{grid-column:span 2}}
+#pontuacao .nc-hero-main .nc-tile-v{font-size:30px;white-space:normal}
+.nc-titulo-bloco{display:flex;flex-direction:column;gap:4px}
+.nc-carimbo{margin:0;font-size:12px;line-height:1.5;color:var(--nc-blue-xl)}
+.nc-obs-lista{margin:6px 0 0;padding-left:20px;font-size:13px;line-height:1.6;color:var(--nc-fg)}
+.nc-obs-lista li.nc-obs-atencao{color:var(--nc-fg)}
+.nc-obs-lista li.nc-obs-atencao::marker{color:var(--nc-warn)}
+.nc-obs-lista li.nc-obs-ok::marker{color:var(--nc-ok)}
+.nc-obs-lista li.nc-obs-info::marker{color:var(--nc-blue-m)}
+
+.nc-busca{position:relative;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.nc-busca input{font-family:var(--nc-text);font-size:13px;color:var(--nc-fg);background:#FFFFFF;border:1px solid #B9D3EA;border-radius:999px;padding:6px 14px;min-width:240px}
+.nc-busca input:focus{outline:2px solid var(--nc-blue);border-color:var(--nc-blue)}
+.nc-mchip{display:inline-flex;align-items:center;gap:6px;background:var(--nc-blue);color:var(--nc-navy);font-weight:700;border-radius:999px;padding:4px 6px 4px 12px;font-size:12px}
+.nc-mchip i{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid #FFFFFF}
+.nc-mchip button{border:0;background:rgba(10,42,78,.15);color:var(--nc-navy);border-radius:50%;width:18px;height:18px;line-height:16px;font-size:13px;cursor:pointer;padding:0}
+.nc-sug{position:absolute;top:100%;left:0;z-index:20;margin-top:4px;background:#FFFFFF;border:1px solid var(--nc-line);border-radius:12px;box-shadow:0 6px 18px rgba(10,42,78,.12);max-height:260px;overflow:auto;min-width:280px;padding:4px}
+.nc-sug[hidden]{display:none}
+.nc-sug button{display:block;width:100%;text-align:left;border:0;background:transparent;font:13px var(--nc-text);color:var(--nc-fg);padding:7px 10px;border-radius:8px;cursor:pointer}
+.nc-sug button:hover,.nc-sug button.on{background:var(--nc-bg)}
+.nc-sug small{color:var(--nc-fg2);margin-left:6px}
+#comparar .nc-table td.nc-best{color:var(--nc-ok);font-weight:700}
+#comparar .nc-table td.nc-worst{color:var(--nc-bad)}
+#comparar .nc-table th .nc-sw{margin-right:6px;vertical-align:-1px;box-shadow:0 0 0 1.5px #FFFFFF}
+.nc-busca-grupo{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#comparar[data-vazio] .nc-cmp-dados{display:none}
+.nc-cmp-vazio{margin-top:10px;font-size:14px;color:var(--nc-fg2)}
+#comparar:not([data-vazio]) .nc-cmp-vazio{display:none}
+.nc-faixa{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--nc-fg2)}
+.nc-faixa input{font-family:var(--nc-text);font-size:13px;color:var(--nc-fg);background:#FFFFFF;border:1px solid #B9D3EA;border-radius:999px;padding:5px 12px}
+.nc-faixa.on input{background:var(--nc-blue);border-color:var(--nc-blue);color:var(--nc-navy);font-weight:700}
+
+/* ---- barra de filtros (layout refinado) ---- */
+.nc-filtros{display:grid;grid-template-columns:auto minmax(210px,250px) minmax(260px,1fr) auto;gap:12px 20px;align-items:end;background:#FFFFFF;border-bottom:1px solid var(--nc-line);box-shadow:0 10px 22px -18px rgba(10,42,78,.45);padding:16px 24px 18px}
+.nc-campo{display:flex;flex-direction:column;gap:7px;min-width:0}
+.nc-flabel{display:flex;align-items:center;gap:6px;font:700 11px var(--nc-text);letter-spacing:.16em;text-transform:uppercase;color:var(--nc-blue-m);margin:0}
+.nc-flabel b{display:none;background:var(--nc-blue);color:var(--nc-navy);border-radius:999px;font-size:10px;letter-spacing:0;padding:1px 7px}
+.nc-campo.ativo .nc-flabel b{display:inline-block}
+.nc-fgrupo{display:flex;align-items:center;gap:4px;flex-wrap:wrap;background:var(--nc-bg);border:1px solid var(--nc-line);border-radius:12px;padding:4px}
+.nc-fsep{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--nc-fg2);padding:0 6px}
+.nc-filtros .nc-sel,.nc-filtros .nc-faixa input{height:36px;box-sizing:border-box;font:500 13.5px var(--nc-text);color:var(--nc-fg);background-color:#FFFFFF;border:1px solid #CFE1F2;border-radius:10px;padding:0 12px;box-shadow:0 1px 2px rgba(10,42,78,.05);transition:border-color .15s,box-shadow .15s,background-color .15s}
+.nc-filtros .nc-sel{-webkit-appearance:none;appearance:none;padding-right:34px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%230F6FB8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;width:100%;min-width:0;cursor:pointer}
+.nc-fgrupo .nc-sel{width:auto;min-width:150px;border-color:transparent}
+.nc-filtros .nc-sel:hover,.nc-filtros .nc-faixa input:hover{border-color:#9CCBF0}
+.nc-filtros .nc-sel:focus,.nc-filtros .nc-faixa input:focus{outline:none;border-color:var(--nc-blue);box-shadow:0 0 0 3px rgba(36,166,249,.22)}
+.nc-filtros .nc-sel.on,.nc-filtros .nc-faixa.on input{background-color:#E6F4FE;border-color:var(--nc-blue);color:var(--nc-navy);font-weight:700}
+.nc-filtros .nc-faixa{gap:4px;flex-wrap:nowrap}
+.nc-filtros .nc-faixa input{width:140px;padding:0 10px;border-color:transparent}
+.nc-filtros .nc-faixa span{font-size:12px;color:var(--nc-fg2);padding:0 2px}
+.nc-filtros .nc-busca{min-height:36px;box-sizing:border-box;background:#FFFFFF url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Ccircle cx='7' cy='7' r='4.6' fill='none' stroke='%230F6FB8' stroke-width='1.7'/%3E%3Cpath d='m10.5 10.5 3 3' stroke='%230F6FB8' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat 12px center;border:1px solid #CFE1F2;border-radius:10px;padding:3px 8px 3px 36px;box-shadow:0 1px 2px rgba(10,42,78,.05);transition:border-color .15s,box-shadow .15s}
+.nc-filtros .nc-busca:hover{border-color:#9CCBF0}
+.nc-filtros .nc-busca:focus-within{border-color:var(--nc-blue);box-shadow:0 0 0 3px rgba(36,166,249,.22)}
+.nc-filtros .nc-busca input{flex:1;min-width:150px;height:28px;border:0;outline:none;background:transparent;padding:0 4px;font:500 13.5px var(--nc-text)}
+.nc-filtros .nc-busca input:focus{outline:none}
+.nc-filtros .nc-mchip{padding:3px 5px 3px 10px;border-radius:8px}
+.nc-filtros #f-limpar{height:36px;display:inline-flex;align-items:center;gap:7px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--nc-blue-m);font:700 13px var(--nc-text);padding:0 12px;white-space:nowrap}
+.nc-filtros #f-limpar:hover{background:var(--nc-bg);border-color:var(--nc-line)}
+.nc-filtros #f-limpar svg{width:15px;height:15px}
+.nc-fnota{grid-column:1/-1;margin:-2px 0 0;font-size:12px;color:var(--nc-fg2)}
+.nc-fnota:empty{display:none}
+@media (max-width:1180px){.nc-filtros{grid-template-columns:1fr 1fr}.nc-campo-per{grid-column:1/-1}.nc-campo-acao{justify-self:end}}
+@media (max-width:640px){.nc-filtros{grid-template-columns:1fr;padding:14px 16px}.nc-fgrupo .nc-sel{flex:1 1 140px}.nc-filtros .nc-faixa{flex-wrap:wrap}.nc-filtros .nc-faixa input{flex:1;width:auto}.nc-campo-acao{justify-self:start}}
+</style>
+
+<div class="nc">
+  <header class="nc-band" id="topo">
+    <div class="nc-logo" aria-label="Encaixe Transportes">ENCAIXE<span>TRANSPORTES</span></div>
+    <div class="nc-titulo-bloco">
+      <h1 class="nc-title">Acompanhamento da média de consumo</h1>
+      <p class="nc-carimbo"><span data-draw="at-cons" data-source="atualizacao" data-field="consumo_ate" data-row="0">—</span><br><span data-draw="at-ev" data-source="atualizacao" data-field="eventos_ate" data-row="0">—</span></p>
+    </div>
+    <div class="nc-period" id="periodo"><small>Período analisado</small><b data-draw="per-txt" data-source="periodo" data-field="texto" data-row="0">—</b></div>
+  </header>
+
+  <div class="nc-filtros" id="filtros">
+    <div class="nc-campo nc-campo-per"><p class="nc-flabel">Período</p>
+      <div class="nc-fgrupo">
+        <select class="nc-sel" data-draw="f-mes" aria-label="Mês" data-source="datas"></select>
+        <select class="nc-sel" data-draw="f-dia" aria-label="Dia" data-source="datas"></select>
+        <span class="nc-fsep">ou</span>
+        <div class="nc-faixa" data-draw="f-per" data-source="datas"></div>
+      </div></div>
+    <div class="nc-campo"><p class="nc-flabel">Categoria do motorista</p>
+      <select class="nc-sel" data-draw="f-cat" aria-label="Categoria do motorista" data-source="categorias"></select></div>
+    <div class="nc-campo nc-campo-mot"><p class="nc-flabel">Motoristas</p>
+      <div class="nc-busca" data-draw="f-mot" data-source="nomes_motoristas"></div></div>
+    <div class="nc-campo nc-campo-acao"><button type="button" class="nc-btn" id="f-limpar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.8h2.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>Limpar filtros</button></div>
+    <p class="nc-fnota" data-draw="f-cat-nota" data-source="categorias"></p>
+  </div>
+
+  <div class="nc-body">
+    <section id="hero" class="nc-hero">
+      <div class="nc-card nc-hero-main">
+        <p class="nc-eyebrow">Dado central</p>
+        <div class="nc-hero-v"><span data-draw="k-kml" data-source="kpis" data-field="kml_frota" data-row="0">—</span><small>km/l</small></div>
+        <div class="nc-hero-s">Média de consumo da frota no período <b data-draw="per-txt2" data-source="periodo" data-field="texto" data-row="0">—</b></div>
+        <div class="nc-hero-s" data-draw="cob" data-source="periodo">—</div>
+      </div>
+      <div class="nc-card"><div class="nc-tile-l">Distância percorrida (km)</div><div class="nc-tile-v" data-draw="k-km" data-source="kpis" data-field="km_total" data-row="0">—</div><div class="nc-tile-s" data-draw="k-km-est" data-source="kpis"></div></div>
+      <div class="nc-card"><div class="nc-tile-l">Diesel consumido (litros)</div><div class="nc-tile-v" data-draw="k-l" data-source="kpis" data-field="litros_total" data-row="0">—</div><div class="nc-tile-s" data-draw="k-l-s" data-source="kpis"></div></div>
+      <div class="nc-card"><div class="nc-tile-l">Custo de diesel por km (R$/km)</div><div class="nc-tile-v" data-draw="c-km" data-source="custos" data-field="custo_km" data-row="0">—</div><div class="nc-tile-s" data-draw="c-km-s" data-source="custos"></div></div>
+      <div class="nc-card nc-wide"><div class="nc-tile-l">Gasto médio com diesel por mês (R$)</div><div class="nc-tile-v" data-draw="c-mes" data-source="custos" data-field="gasto_mes" data-row="0">—</div><div class="nc-tile-s" data-draw="c-mes-s" data-source="custos"></div></div>
+      <div class="nc-card nc-wide nc-comp"><div class="nc-tile-l" data-draw="cmp-l" data-source="comparativo">Economia com diesel vs. período anterior (R$)</div><div class="nc-tile-v" data-draw="cmp-v" data-source="comparativo" data-field="valor_rs" data-row="0">—</div><div class="nc-tile-s" data-draw="cmp-s" data-source="comparativo"></div></div>
+      <div class="nc-card"><div class="nc-tile-l">Eventos sem motorista identificado (%)</div><div class="nc-tile-v" data-draw="k-sm" data-source="kpis" data-field="pct_sem_motorista" data-row="0">—</div></div>
+    </section>
+
+
+    <section id="comparar" class="nc-card" data-vazio>
+      <p class="nc-eyebrow">Pesquisa e comparação de motoristas</p>
+      <h2 class="nc-h2">Motoristas selecionados, lado a lado</h2>
+      <p class="nc-cmp-vazio">Digite um nome no campo <b>Motoristas</b>, no alto da página, para ver o desempenho de um motorista. Escolha dois ou mais para comparar. A comparação segue o período e a categoria selecionados.</p>
+      <div class="nc-cmp-dados">
+        <p class="nc-muted" data-draw="cmp-sub" data-source="comparacao">—</p>
+        <div class="nc-wrap"><table class="nc-table"><thead data-draw="cmp-head" data-source="comparacao"></thead><tbody data-draw="cmp-body" data-source="comparacao"></tbody></table></div>
+        <p class="nc-eyebrow" style="margin-top:18px">Média de consumo por dia (km/l)</p>
+        <p class="nc-muted">Só dias com pelo menos 50 km rodados pelo motorista; dias curtos distorcem a média. Passe o mouse nos pontos para ver km e litros.</p>
+        <div class="nc-chart" data-draw="cmp-serie" data-source="comparacao"></div>
+      </div>
+    </section>
+
+    <section id="observacoes" class="nc-card nc-obs">
+      <p class="nc-eyebrow">Observações sobre a base</p>
+      <ul class="nc-obs-lista" data-draw="obs" data-source="lacunas"></ul>
+    </section>
+
+    <section id="evolucao" class="nc-card">
+      <p class="nc-eyebrow">Evolução</p>
+      <h2 class="nc-h2">Evolução da média de consumo da frota (km/l)</h2>
+      <p class="nc-muted" data-draw="evol-sub" data-source="evol_mes evol_dia">—</p>
+      <div class="nc-seg" id="seg-evol"><button type="button" class="on" data-modo="mes">Por mês</button><button type="button" data-modo="dia">Por dia do mês</button></div>
+      <div class="nc-chart" data-draw="evol" data-source="evol_mes evol_dia"></div>
+    </section>
+
+
+    <section id="resumo">
+      <p class="nc-lead">Melhor média do período: <b data-draw="best-veic" data-source="base">—</b>; pior média: <b data-draw="worst-veic" data-source="base">—</b>. Só entram nos rankings veículos com pelo menos 50 km no período.</p>
+      <p class="nc-muted">Fontes: Relatório de Eventos e Consumo de Combustível Consolidado (Michelin Connected Fleet). Registros duplicados são descartados antes dos cálculos.</p>
+    </section>
+
+    <h2 class="nc-sec" id="rankings">Rankings</h2>
+
+    <section id="r-media" class="nc-card">
+      <p class="nc-eyebrow">Média de consumo por veículo</p>
+      <h2 class="nc-h2">Melhores e piores médias por veículo (km/l)</h2>
+      <p class="nc-muted">Modelos diferentes têm médias diferentes. Use "Desvio vs. modelo" para comparar cada veículo com a média do seu próprio modelo.</p>
+      <div class="nc-seg" id="seg-media"><button type="button" class="on" data-modo="kml">Média (km/l)</button><button type="button" data-modo="desvio">Desvio vs. modelo (%)</button></div>
+      <div class="nc-pair">
+        <div><h3 class="ok">10 melhores</h3><div class="nc-list" data-draw="r-media-top" data-source="base"></div></div>
+        <div><h3 class="bad">10 piores</h3><div class="nc-list" data-draw="r-media-bot" data-source="base"></div></div>
+      </div>
+    </section>
+
+    <section id="r-motorista" class="nc-card">
+      <p class="nc-eyebrow">Média por motorista</p>
+      <h2 class="nc-h2">Melhores e piores médias por motorista (km/l)</h2>
+      <p class="nc-muted" data-draw="mot-sub" data-source="cobertura_motorista">—</p>
+      <div class="nc-seg" id="seg-mot"><button type="button" class="on" data-modo="kml">Média (km/l)</button><button type="button" data-modo="desvio">Desvio vs. modelo (%)</button></div>
+      <div class="nc-pair">
+        <div><h3 class="ok">10 melhores</h3><div class="nc-list" data-draw="r-mot-top" data-source="motoristas"></div></div>
+        <div><h3 class="bad">10 piores</h3><div class="nc-list" data-draw="r-mot-bot" data-source="motoristas"></div></div>
+      </div>
+    </section>
+
+    <section id="pontuacao" class="nc-card">
+      <p class="nc-eyebrow">Pontuação dos condutores</p>
+      <h2 class="nc-h2">Melhores condutores do período (0 a 100 pontos)</h2>
+      <p class="nc-muted" data-draw="pt-sub" data-source="pontuacao">—</p>
+      <div class="nc-tiles" style="margin-top:14px">
+        <div class="nc-card nc-hero-main"><p class="nc-eyebrow">Destaque do período</p><div class="nc-tile-v" style="color:#24A6F9" data-draw="pt-top-nome" data-source="pontuacao">—</div><div class="nc-hero-s" data-draw="pt-top-info" data-source="pontuacao">—</div></div>
+        <div class="nc-card"><div class="nc-tile-l">Condutores em "Destaque" (75 pts ou mais)</div><div class="nc-tile-v" data-draw="pt-n-dest" data-source="pontuacao">—</div></div>
+        <div class="nc-card"><div class="nc-tile-l">Condutores em "Crítico" (abaixo de 40 pts)</div><div class="nc-tile-v" data-draw="pt-n-crit" data-source="pontuacao">—</div></div>
+      </div>
+      <div class="nc-legend">
+        <span class="nc-pill"><i class="nc-sw" data-sw="0"></i>Consumo vs. modelo (25)</span>
+        <span class="nc-pill"><i class="nc-sw" data-sw="1"></i>Faixa verde (15)</span>
+        <span class="nc-pill"><i class="nc-sw" data-sw="2"></i>Tempo acima do limite (15)</span>
+        <span class="nc-pill"><i class="nc-sw" data-sw="3"></i>Acima de 100 km/h (10)</span>
+        <span class="nc-pill"><i class="nc-sw" data-sw="4"></i>Pico de velocidade (5)</span>
+        <span class="nc-pill"><i class="nc-sw" data-sw="5"></i>Banguela (10)</span>
+        <span class="nc-pill"><i class="nc-sw" data-sw="6"></i>Motor parado ligado (5)</span>
+        <span class="nc-pill"><i class="nc-sw" data-sw="7"></i>Condução brusca (15)</span>
+      </div>
+      <div class="nc-pair">
+        <div><h3 class="ok">10 melhores</h3><div class="nc-list" data-draw="pt-top" data-source="pontuacao"></div></div>
+        <div><h3 class="bad">10 com menor pontuação</h3><div class="nc-list" data-draw="pt-bot" data-source="pontuacao"></div></div>
+      </div>
+      <div class="nc-wrap">
+        <table class="nc-table" data-source="pontuacao" data-row-key="motorista">
+          <thead><tr>
+            <th data-field="posicao">#</th>
+            <th class="l" data-field="motorista">Motorista</th>
+            <th data-field="pontuacao">Pontuação</th>
+            <th class="l" data-field="classe">Classe</th>
+            <th data-field="km">Distância (km)</th>
+            <th data-field="kml">Consumo (km/l)</th>
+            <th data-field="desvio_kml_pct">Desvio vs. modelo (%)</th>
+            <th data-field="verde_pct">Faixa verde (%)</th>
+            <th data-field="min_acima_100km">Acima do limite (min/100 km)</th>
+            <th data-field="ev100_100km">Acima de 100 km/h (/100 km)</th>
+            <th data-field="pico_kmh">Pico (km/h)</th>
+            <th data-field="banguela_100km">Banguela (/100 km)</th>
+            <th data-field="parado_h_100km">Parado ligado (h/100 km)</th>
+            <th data-field="brusca_100km">Condução brusca (pts/100 km)</th>
+          </tr></thead>
+          <tbody data-draw="t-pontuacao"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="r-verde" class="nc-card">
+      <p class="nc-eyebrow">Faixa verde</p>
+      <h2 class="nc-h2">Aproveitamento da faixa verde de rotação (% do tempo)</h2>
+      <p class="nc-muted">Soma da faixa verde e da verde econômica, as rotações em que o motor gasta menos. Vem do relatório de consumo.</p>
+      <div class="nc-pair">
+        <div><h3 class="ok">10 que mais aproveitaram</h3><div class="nc-list" data-draw="r-verde-top" data-source="base"></div></div>
+        <div><h3 class="bad">10 que menos aproveitaram</h3><div class="nc-list" data-draw="r-verde-bot" data-source="base"></div></div>
+      </div>
+    </section>
+
+    <section id="r-parado" class="nc-card">
+      <p class="nc-eyebrow">Motor parado ligado</p>
+      <h2 class="nc-h2">Tempo com motor ligado e veículo parado (horas)</h2>
+      <p class="nc-muted">Soma dos eventos "Tempo parado" da telemetria, sem contar duas vezes o tempo que se sobrepõe.</p>
+      <div class="nc-pair">
+        <div><h3 class="bad">10 que mais ficaram parados ligados</h3><div class="nc-list" data-draw="r-parado-top" data-source="base"></div></div>
+        <div><h3 class="ok">10 que menos ficaram parados ligados</h3><div class="nc-list" data-draw="r-parado-bot" data-source="base"></div></div>
+      </div>
+    </section>
+
+    <section id="r-eventos" class="nc-card">
+      <p class="nc-eyebrow">Eventos de telemetria</p>
+      <h2 class="nc-h2">Melhores e piores por tipo de evento (eventos a cada 100 km)</h2>
+      <p class="nc-muted">Escolha o evento. A taxa por 100 km deixa justa a comparação entre quem rodou muito e quem rodou pouco. Empates em zero são ordenados pela maior distância rodada.</p>
+      <div class="nc-seg" data-draw="ev-pills" data-source="rank_eventos"></div>
+      <div class="nc-pair">
+        <div><h3 class="bad">10 piores</h3><div class="nc-list" data-draw="r-ev-bot" data-source="rank_eventos"></div></div>
+        <div><h3 class="ok">10 melhores</h3><div class="nc-list" data-draw="r-ev-top" data-source="rank_eventos"></div></div>
+      </div>
+    </section>
+
+    <section id="r-pico" class="nc-card">
+      <p class="nc-eyebrow">Velocidade</p>
+      <h2 class="nc-h2">Picos de velocidade por veículo (km/h)</h2>
+      <p class="nc-muted">Maior velocidade registrada em evento de excesso no período. A linha tracejada marca 100 km/h.</p>
+      <div class="nc-list" data-draw="r-pico" data-source="base"></div>
+    </section>
+
+    <section id="r-alerta" class="nc-card">
+      <p class="nc-eyebrow">Alerta crítico</p>
+      <h2 class="nc-h2">Veículos com velocidade acima de 100 km/h</h2>
+      <p class="nc-muted">Ordenado pela quantidade de eventos acima de 100 km/h. Em vermelho, picos de 120 km/h ou mais.</p>
+      <div class="nc-wrap">
+        <table class="nc-table" data-source="base" data-row-key="veiculo">
+          <thead><tr>
+            <th data-field="pos_100">#</th>
+            <th class="l" data-field="veiculo">Veículo</th>
+            <th class="l" data-field="motorista">Motorista principal</th>
+            <th data-field="ev_100">Eventos acima de 100 km/h</th>
+            <th data-field="min_100">Tempo acima de 100 km/h (min)</th>
+            <th data-field="vel_max">Pico (km/h)</th>
+            <th class="l" data-field="pico_quando">Data e hora do pico</th>
+            <th data-field="km">Distância (km)</th>
+          </tr></thead>
+          <tbody data-draw="t-alerta"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <h2 class="nc-sec" id="geral">Visão geral de não conformidades</h2>
+
+    <section id="ranking" class="nc-card">
+      <p class="nc-eyebrow">Índice geral</p>
+      <h2 class="nc-h2">Índice de não conformidade por veículo (0 a 100 pontos)</h2>
+      <p class="nc-muted">Soma de seis critérios ponderados. Só entram veículos com pelo menos 50 km no período. Rendimento e faixa verde só pontuam onde há relatório de consumo.</p>
+      <div class="nc-legend">
+        <span class="nc-pill"><i class="nc-sw" data-sw="0"></i>Velocidade (30)</span>
+        <span class="nc-pill"><i class="nc-sw" data-sw="1"></i>Rendimento abaixo do modelo (25)</span>
+        <span class="nc-pill"><i class="nc-sw" data-sw="2"></i>Banguela (15)</span>
+        <span class="nc-pill"><i class="nc-sw" data-sw="3"></i>Fora da faixa verde (15)</span>
+        <span class="nc-pill"><i class="nc-sw" data-sw="4"></i>Tempo parado (10)</span>
+        <span class="nc-pill"><i class="nc-sw" data-sw="5"></i>Outros eventos (5)</span>
+      </div>
+      <div class="nc-chart" data-draw="rank" data-source="base"></div>
+    </section>
+
+    <div class="nc-two">
+      <section id="dispersao" class="nc-card">
+        <p class="nc-eyebrow">Cruzamento</p>
+        <h2 class="nc-h2">Velocidade x consumo (min acima do limite por 100 km x desvio do km/l)</h2>
+        <p class="nc-muted">Cada ponto é um veículo com relatório de consumo; o tamanho indica os km rodados. Quanto mais à direita e mais abaixo, pior. Em vermelho, os 5 primeiros do índice.</p>
+        <div class="nc-chart" data-draw="scatter" data-source="base"></div>
+      </section>
+      <section id="tipos" class="nc-card">
+        <p class="nc-eyebrow">Telemetria</p>
+        <h2 class="nc-h2">Eventos por tipo (quantidade e veículos)</h2>
+        <p class="nc-muted">Total de eventos no período e número de veículos envolvidos em cada tipo.</p>
+        <div class="nc-chart" data-draw="tipos" data-source="tipos"></div>
+      </section>
+    </div>
+
+    <section id="tabela" class="nc-card">
+      <p class="nc-eyebrow">Detalhe</p>
+      <h2 class="nc-h2">Indicadores por veículo, ordenados pelo índice</h2>
+      <p class="nc-muted">Em vermelho, os valores que mais pesam contra o veículo; em âmbar, pontos de atenção. "—" indica dado que depende do relatório de consumo.</p>
+      <div class="nc-wrap">
+        <table class="nc-table" data-source="base" data-row-key="veiculo">
+          <thead><tr>
+            <th data-field="posicao">#</th>
+            <th class="l" data-field="veiculo">Veículo</th>
+            <th class="l" data-field="motorista">Motorista principal</th>
+            <th class="l" data-field="grupo_modelo">Modelo</th>
+            <th data-field="km">Distância (km)</th>
+            <th data-field="litros">Diesel (litros)</th>
+            <th data-field="kml">Consumo (km/l)</th>
+            <th data-field="kml_grupo">Média do modelo (km/l)</th>
+            <th data-field="desvio_kml_pct">Desvio (%)</th>
+            <th data-field="verde_total_pct">Faixa verde (%)</th>
+            <th data-field="ev_velocidade">Excesso vel. (eventos)</th>
+            <th data-field="min_acima">Acima do limite (min)</th>
+            <th data-field="vel_max">Vel. máxima (km/h)</th>
+            <th data-field="banguela">Banguela (eventos)</th>
+            <th data-field="parado_h">Parado (h)</th>
+            <th data-field="outros">Outros (eventos)</th>
+            <th data-field="pct_sem_id">Sem identificação (%)</th>
+            <th data-field="indice">Índice (pts)</th>
+          </tr></thead>
+          <tbody data-draw="tabela"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="sem-condutor" class="nc-card">
+      <p class="nc-eyebrow">Identificação do condutor</p>
+      <h2 class="nc-h2">Placas sem condutor identificado no momento</h2>
+      <p class="nc-muted" data-draw="semid-sub" data-source="sem_id">—</p>
+      <div class="nc-wrap">
+        <table class="nc-table" data-source="sem_id" data-row-key="veiculo">
+          <thead><tr>
+            <th class="l" data-field="veiculo">Placa</th>
+            <th class="l" data-field="ultimo_evento">Último registro</th>
+          </tr></thead>
+          <tbody data-draw="t-semid"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <details id="metodo" class="nc-details">
+      <summary>Como os números são calculados</summary>
+      <ul>
+        <li><b>Média de consumo (km/l):</b> total de km dividido pelo total de litros do relatório de consumo. Ele pode ser diário ou o consolidado do mês; o consolidado vale para a seleção do mês, mas não para a de um dia específico. Se um veículo tiver os dois no mesmo mês, só os diários contam.</li>
+        <li><b>Distância:</b> km do relatório de consumo. Em dias sem esse relatório, a distância de cada veículo é estimada pela diferença do hodômetro entre o primeiro e o último evento do dia, que tende a ficar um pouco abaixo da real.</li>
+        <li><b>Custo do diesel:</b> litros multiplicados pelo preço médio do diesel do mês: média ponderada pelos litros comprados no mês (valor total pago ÷ litros, frete incluso), tirada da planilha CONTROLE COTAÇÃO COMBUSTÍVEL: setembro R$ 6,50; outubro R$ 6,60; novembro R$ 6,38; dezembro R$ 6,16 parcial, conferida a cada dia útil conforme entram novas compras. O custo por km divide esse total pelos km do relatório de consumo; o gasto médio por mês divide pelo número de meses com consumo no período.</li>
+        <li><b>Sem duplicidade:</b> eventos repetidos (mesmo veículo, data, hora, tipo e motorista) e linhas repetidas de consumo (mesmo veículo e dia) são descartados antes de qualquer conta. O tempo de eventos que se sobrepõem no mesmo veículo é contado uma vez só. A hora de cada evento é o momento em que ele terminou.</li>
+        <li><b>Categoria do motorista:</b> cada veículo-dia é atribuído ao motorista identificado nos eventos daquele dia (pelo menos metade dos eventos com identificação); quando mais de um motorista aparece no mesmo dia, o dia é dividido por horário e os km vão para cada um pela variação do hodômetro do seu trecho, e cada parte recebe a categoria do motorista pela relação da Encaixe: Carreta, Bitrem/Rodotrem, Truck, Julieta ou PX. Quem não está na relação é PX. Vale só a partir de 01/11/2026 e só para dias com relatório diário de consumo ou de eventos; dias sem condutor identificado ficam em "Sem condutor identificado".</li>
+        <li><b>Atualização:</b> o consumo vale até o fim do último dia com relatório diário (23:59); os eventos, até o horário do último evento registrado.</li>
+        <li><b>Dados excluídos:</b> EJZ2I47 em 22 e 23/11/2026 (consumo e eventos), por decisão da Encaixe em 24/11/2026: leitura de consumo fora do normal (296 km com 521,5 litros) atribuída a falha mecânica ou de leitura CAN; o veículo ficou parado em declive na filial, com câmeras, sem desvio de diesel.</li>
+        <li><b>Economia vs. período anterior:</b> os km do período divididos pela média (km/l) do período anterior dão os litros que teriam sido gastos; a diferença para os litros reais, vezes o preço do diesel do mês do período, é a economia (verde) ou o gasto a mais (vermelho). Dia escolhido compara com o dia anterior com consumo; mês escolhido, com o mês anterior; sem seleção, o último mês da base com o anterior. O efeito do preço do diesel não entra: só o da média. Mês incompleto traz também a projeção para o mês inteiro no ritmo atual. Com categoria escolhida, só há base a partir de novembro/2026.</li>
+        <li><b>Seleção de período:</b> os filtros de mês e dia valem para todos os números da página, menos o gráfico de evolução por mês, que sempre mostra todos os meses. O relatório de consumo não traz data impressa; cada arquivo recebe a data do relatório de eventos do mesmo dia.</li>
+        <li><b>Meses sem eventos:</b> setembro tem só o consumo consolidado, sem relatório de eventos. Os km desses meses entram na média e no custo, mas não nas taxas de eventos a cada 100 km, para não diluí-las.</li>
+        <li><b>Rankings:</b> só entram veículos com pelo menos 50 km no período. Média, faixa verde e desvio vs. modelo exigem pelo menos 50 km no relatório de consumo. Os rankings por tipo de evento usam eventos a cada 100 km rodados em dias ou meses com relatório de eventos.</li>
+        <li><b>Alerta crítico:</b> eventos de excesso de velocidade com velocidade registrada acima de 100 km/h.</li>
+        <li><b>Índice geral (0 a 100):</b> velocidade 30 pontos (minutos acima do limite a cada 100 km), rendimento abaixo da média do modelo 25, banguela a cada 100 km 15, tempo fora da faixa verde 15, tempo parado 10, outros eventos 5. Em cada critério, o pior veículo recebe a pontuação cheia e os demais a proporção do seu valor.</li>
+        <li><b>Condutor de cada dia:</b> em cada dia com consumo diário, o veículo é atribuído ao motorista identificado nos eventos daquele dia, quando pelo menos metade dos eventos do dia tem identificação; abaixo disso, o dia fica "sem identificação". A média por motorista soma os km e litros dos dias atribuídos a ele. O desvio vs. modelo compara com a média dos modelos que ele dirigiu.</li>
+        <li><b>Consolidado x diários:</b> quando um mês tem o consolidado (setembro e outubro), os totais do mês usam o consolidado, que bate com o hodômetro. Os relatórios diários ficam para a média por dia, para o dia escolhido no filtro e para identificar o condutor. Em outubro, a soma dos 31 diários dá cerca de 6,6% a mais de km que o consolidado, provavelmente porque viagens que passam da meia-noite entram nos dois dias; somar os dois seria contar em duplicidade.</li>
+        <li><b>Pontuação dos condutores (0 a 100):</b> só para motoristas com pelo menos 500 km e 3 dias atribuídos no período. Em cada critério, o motorista recebe os pontos do critério multiplicados pela sua posição entre os pontuados (o melhor leva tudo, o pior leva zero, empates dividem). Critérios: consumo vs. média do modelo 25; faixa verde 15; minutos acima do limite a cada 100 km 15; eventos acima de 100 km/h a cada 100 km 10; maior pico de velocidade 5; banguela a cada 100 km 10; horas de motor parado ligado a cada 100 km 5; condução brusca a cada 100 km 15 (freada, arrancada, excesso de rotação e força G fraca valem 1; força G média 3; força G forte e cinto 5). Classes: Destaque 75 ou mais, Bom 60 a 74, Atenção 40 a 59, Crítico abaixo de 40. Os critérios de velocidade só usam os dias a partir do primeiro excesso de velocidade registrado pelo veículo na base (alguns veículos, como TCI2F15 e TZZ1E41, só passaram a registrar semanas depois); quem tem menos de 300 km nesses dias é pontuado sem os critérios de velocidade, com a nota proporcional aos demais.</li>
+        <li>O motorista ao lado de cada veículo é o condutor com mais km nos dias com consumo diário do período; sem consumo diário, é o identificado com mais eventos no veículo. "Sem motorista" significa que nenhum evento do veículo teve identificação; "Motorista não informado" aparece em períodos sem relatório de eventos, como setembro.</li>
+      </ul>
+    </details>
+  </div>
+</div>
+
+<script>
+window.NC = {
+  CORES: ['#0A2A4E','#24A6F9','#0F6FB8','#8FD0FC','#3A5675','#5CC6FF','#B9D3EA'],
+  UNICA: '#24A6F9', CRITICO: '#B3261E', OK: '#1F9D6B', ATENCAO: '#E8A317', GRADE: '#DCEBF8',
+  KM_MIN: 50,
+  LIMITE_CRITICO: 100,
+  CRIT: ['velocidade','rendimento','banguela','verde','parado','outros'],
+  NOMES: {velocidade:'Velocidade', rendimento:'Rendimento', banguela:'Banguela', verde:'Fora da faixa verde', parado:'Tempo parado', outros:'Outros eventos'},
+  MESES: ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'],
+  modoMedia: 'kml',
+  modoEvol: 'mes',
+  modoMot: 'kml',
+  evSel: null,
+  loc: d3.formatLocale({decimal: ',', thousands: '.', grouping: [3], currency: ['R$ ', '']})
+};
+NC.f0 = NC.loc.format(',.0f'); NC.f1 = NC.loc.format(',.1f'); NC.f2 = NC.loc.format(',.2f');
+NC.rs2 = NC.loc.format('$,.2f'); NC.rs0 = NC.loc.format('$,.0f');
+NC.n = (f) => (v) => (v == null || !Number.isFinite(+v) ? '—' : f(+v));
+NC.mesTxt = (m) => `${NC.MESES[+m.slice(5, 7) - 1]}/${m.slice(2, 4)}`;
+
+dash.calc('eventos_u', {
+  title: 'Eventos sem duplicidade',
+  description: 'Eventos de todos os relatórios com registros repetidos (mesmo veículo, data, hora, tipo e motorista) descartados.',
+  inputs: ['eventos'],
+  fn: (eventos) => {
+    const vistos = new Set();
+    return eventos.filter((e) => {
+      const chave = [e.veiculo, e.data, e.hora, e.evento, e.motorista].join('|');
+      if (vistos.has(chave)) return false;
+      vistos.add(chave);
+      return true;
+    });
+  }
+});
+
+dash.calc('consumo_u', {
+  title: 'Consumo sem duplicidade',
+  description: 'Consumo por veículo, por dia ou consolidado do mês, com linhas repetidas (mesmo veículo e dia, ou mesmo veículo e mês) descartadas.',
+  inputs: ['consumo'],
+  fn: (consumo) => {
+    const vistos = new Set();
+    return consumo.filter((c) => { const k = `${c.veiculo}|${c.data || (c.nivel || 'mês') + ':' + c.mes}`; if (vistos.has(k)) return false; vistos.add(k); return true; });
+  }
+});
+
+dash.calc('datas', {
+  title: 'Datas disponíveis',
+  description: 'Dias e meses presentes nas bases de eventos e de consumo, para a seleção de período.',
+  inputs: ['eventos_u', 'consumo_u'],
+  fn: (eventos_u, consumo_u) => {
+    const dias = Array.from(new Set([...eventos_u.map((e) => e.data), ...consumo_u.map((c) => c.data)].filter(Boolean))).sort();
+    const comDia = new Set(dias.map((d) => d.slice(0, 7)));
+    // meses que só têm o consolidado de consumo entram sem dia
+    const soMes = Array.from(new Set(consumo_u.map((c) => c.mes))).filter((m) => m && !comDia.has(m));
+    return [...dias.map((data) => ({data, mes: data.slice(0, 7)})), ...soMes.map((mes) => ({data: '', mes}))].sort((a, b) => (a.mes + a.data).localeCompare(b.mes + b.data));
+  }
+});
+
+dash.calc('vd_condutor', {
+  title: 'Condutores de cada veículo por dia (trechos)',
+  description: 'Para cada veículo e dia: se pelo menos metade dos eventos tem identificação, o dia é dividido em trechos pela ordem em que os motoristas identificados aparecem. Cada trecho vai do fim do trecho anterior até o último evento do motorista; os km vão para cada um pela variação do hodômetro (o deslocamento entre um motorista e o seguinte fica com o seguinte). Com um só motorista, o dia inteiro é dele. Abaixo de 50% identificado, "Sem identificação". Ajustes manuais da Encaixe substituem a regra. A categoria vem da relação da Encaixe; quem não está nela é PX.',
+  inputs: ['eventos_u', 'consumo_u', 'categorias', 'ajustes'],
+  fn: (eventos_u, consumo_u, categorias, ajustes) => {
+    const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const cat = new Map(categorias.map((c) => [norm(c.motorista), c.categoria]));
+    const ajuste = new Map((ajustes || []).map((a) => [`${a.veiculo}|${a.data}`, a.motorista]));
+    const seg = (h) => { const [a, b, c] = String(h).split(':').map(Number); return a * 3600 + b * 60 + c; };
+    const hod = (e) => { const n = parseFloat(e.hodometro_km); return Number.isFinite(n) && n > 0 ? n : null; };
+    const DIA = 86400;
+    const linha = (chave, veiculo, data, condutor, fracao, t0, t1, metodo) => {
+      const sem = condutor === 'Sem identificação' || condutor === 'Sem eventos no dia';
+      return {chave, veiculo, data, condutor, fracao, t0, t1, metodo, categoria: sem ? 'Sem identificação' : cat.get(norm(condutor)) || 'PX', na_relacao: sem || cat.has(norm(condutor))};
+    };
+    const rows = [];
+    for (const [chave, lista] of d3.group(eventos_u, (e) => `${e.veiculo}|${e.data}`)) {
+      const [veiculo, data] = chave.split('|');
+      if (ajuste.has(chave)) { rows.push(linha(chave, veiculo, data, ajuste.get(chave), 1, -1, DIA, 'ajuste manual')); continue; }
+      const ord = lista.slice().sort((a, b) => seg(a.hora) - seg(b.hora));
+      const ident = ord.filter((e) => e.motorista && e.motorista !== 'Sem motorista');
+      if (ident.length / ord.length < 0.5) { rows.push(linha(chave, veiculo, data, 'Sem identificação', 1, -1, DIA, 'menos de 50% identificado')); continue; }
+      // trechos: sequências de eventos identificados do mesmo motorista
+      const runs = [];
+      for (const e of ident) { const u = runs[runs.length - 1]; if (u && u.condutor === e.motorista) u.fim = e; else runs.push({condutor: e.motorista, fim: e}); }
+      if (new Set(runs.map((r) => r.condutor)).size === 1) { rows.push(linha(chave, veiculo, data, runs[0].condutor, 1, -1, DIA, 'um motorista')); continue; }
+      const hods = ord.map(hod).filter((v) => v != null);
+      const hMin = hods.length ? Math.min(...hods) : null, hMax = hods.length ? Math.max(...hods) : null;
+      // hodômetro no fim de cada trecho: o maior valor até o último evento do motorista
+      const ate = (t) => { let m = null; for (const e of ord) { if (seg(e.hora) > t) break; const v = hod(e); if (v != null) m = m == null ? v : Math.max(m, v); } return m; };
+      let tAnt = -1, hAnt = hMin;
+      const partes = runs.map((r, i) => {
+        const t1 = i === runs.length - 1 ? DIA : seg(r.fim.hora);
+        const h1 = i === runs.length - 1 ? hMax : ate(seg(r.fim.hora));
+        const km = hAnt != null && h1 != null ? Math.max(0, h1 - hAnt) : 0;
+        const p = {condutor: r.condutor, t0: tAnt, t1, km, n: ident.filter((e) => e.motorista === r.condutor && seg(e.hora) > tAnt && seg(e.hora) <= t1).length};
+        tAnt = t1; if (h1 != null) hAnt = h1;
+        return p;
+      });
+      const totKm = d3.sum(partes, (p) => p.km), totN = d3.sum(partes, (p) => p.n);
+      for (const p of partes) rows.push(linha(chave, veiculo, data, p.condutor, totKm > 0 ? p.km / totKm : p.n / totN, p.t0, p.t1, 'dividido por horário'));
+    }
+    const tem = new Set(rows.map((r) => r.chave));
+    for (const c of consumo_u) {
+      const k = `${c.veiculo}|${c.data}`;
+      if (!c.data || tem.has(k)) continue;
+      rows.push(ajuste.has(k) ? linha(k, c.veiculo, c.data, ajuste.get(k), 1, -1, DIA, 'ajuste manual') : linha(k, c.veiculo, c.data, 'Sem eventos no dia', 1, -1, DIA, 'sem eventos'));
+      tem.add(k);
+    }
+    return rows;
+  }
+});
+
+dash.calc('eventos_cat', {
+  title: 'Eventos da categoria selecionada',
+  description: 'Sem categoria escolhida, todos os eventos; com categoria, só os dias de veículo a partir de 01/11/2026 atribuídos a motoristas daquela categoria.',
+  inputs: ['eventos_u', 'vd_condutor'],
+  fn: (eventos_u, vd_condutor) => {
+    const cat = dash.params().cat || '';
+    if (!cat) return eventos_u;
+    const seg = (h) => { const [a, b, c] = String(h).split(':').map(Number); return a * 3600 + b * 60 + c; };
+    const trechos = d3.group(vd_condutor.filter((r) => r.categoria === cat && r.data >= '2026-11-01'), (r) => r.chave);
+    return eventos_u.filter((e) => { const t = trechos.get(`${e.veiculo}|${e.data}`); if (!t) return false; const s = seg(e.hora); return t.some((r) => s > r.t0 && s <= r.t1); });
+  }
+});
+
+dash.calc('consumo_cat', {
+  title: 'Consumo da categoria selecionada',
+  description: 'Sem categoria escolhida, todo o consumo; com categoria, só os relatórios diários a partir de 01/11/2026 de veículos-dia atribuídos a motoristas daquela categoria.',
+  inputs: ['consumo_u', 'vd_condutor'],
+  fn: (consumo_u, vd_condutor) => {
+    const cat = dash.params().cat || '';
+    if (!cat) return consumo_u;
+    // veículo-dia dividido entre categorias: km e litros proporcionais à parte da categoria
+    const frac = d3.rollup(vd_condutor.filter((r) => r.categoria === cat && r.data >= '2026-11-01'), (v) => d3.sum(v, (r) => r.fracao), (r) => r.chave);
+    return consumo_u.filter((c) => c.data && frac.get(`${c.veiculo}|${c.data}`) > 0).map((c) => {
+      const f = frac.get(`${c.veiculo}|${c.data}`);
+      if (f >= 0.9999) return c;
+      const x = {...c}; for (const k of ['km', 'litros', 'co2']) if (Number.isFinite(+c[k])) x[k] = +c[k] * f;
+      x._fracao_cat = f; return x;
+    });
+  }
+});
+
+dash.calc('atualizacao', {
+  title: 'Atualização das bases',
+  description: 'Último registro de consumo (fim do último dia com relatório diário, ou fim do mês consolidado) e último evento de telemetria.',
+  inputs: ['eventos_u', 'consumo_u'],
+  fn: (eventos_u, consumo_u) => {
+    const br = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+    let ev = '';
+    for (const e of eventos_u) { const s = `${e.data} ${e.hora}`; if (s > ev) ev = s; }
+    const fimMes = (m) => { const [a, mm] = m.split('-').map(Number); return `${m}-${String(new Date(Date.UTC(a, mm, 0)).getUTCDate()).padStart(2, '0')}`; };
+    let cs = '';
+    for (const c of consumo_u) { const d = c.data || fimMes(c.mes); if (d > cs) cs = d; }
+    return [{consumo_ate: cs ? `Consumo de diesel atualizado até ${br(cs)} 23:59` : 'Consumo de diesel: sem dados',
+      eventos_ate: ev ? `Eventos atualizados até ${br(ev)} ${ev.slice(11, 16)}` : 'Eventos: sem dados'}];
+  }
+});
+
+dash.calc('lacunas', {
+  title: 'Observações sobre a base',
+  description: 'Dias sem relatório de eventos ou de consumo dentro do período coberto, meses só com consolidado, diferença entre diários e consolidado e motoristas fora da relação de categorias.',
+  inputs: ['eventos_u', 'consumo_u', 'vd_condutor', 'ajustes'],
+  fn: (eventos_u, consumo_u, vd_condutor, ajustes) => {
+    const br = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+    const num = (v) => { const n = +v; return Number.isFinite(n) ? n : 0; };
+    const add1 = (d) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
+    const faixas = (lista) => { const out = []; for (const d of lista) { const u = out[out.length - 1]; if (u && add1(u[1]) === d) u[1] = d; else out.push([d, d]); } return out.map(([a, b]) => (a === b ? br(a) : `${br(a)} a ${br(b)}`)); };
+    const faltando = (dias) => { const s = Array.from(dias).sort(); if (!s.length) return []; const out = []; for (let d = s[0]; d <= s[s.length - 1]; d = add1(d)) if (!dias.has(d)) out.push(d); return out; };
+    const obs = [];
+    const diasEv = new Set(eventos_u.map((e) => e.data)), diasCons = new Set(consumo_u.filter((c) => c.data).map((c) => c.data));
+    const evS = Array.from(diasEv).sort(), csS = Array.from(diasCons).sort();
+    const fEv = faltando(diasEv), fCs = faltando(diasCons);
+    obs.push({nivel: fEv.length ? 'atencao' : 'ok', texto: evS.length ? (fEv.length ? `Eventos: faltam ${fEv.length} dia(s) entre ${br(evS[0])} e ${br(evS[evS.length - 1])}: ${faixas(fEv).join('; ')}.` : `Eventos: sem lacunas de ${br(evS[0])} a ${br(evS[evS.length - 1])}.`) : 'Eventos: base vazia.'});
+    obs.push({nivel: fCs.length ? 'atencao' : 'ok', texto: csS.length ? (fCs.length ? `Consumo diário: faltam ${fCs.length} dia(s) entre ${br(csS[0])} e ${br(csS[csS.length - 1])}: ${faixas(fCs).join('; ')}.` : `Consumo diário: sem lacunas de ${br(csS[0])} a ${br(csS[csS.length - 1])}.`) : 'Consumo diário: nenhum relatório diário.'});
+    const soCons = csS.filter((d) => d >= (evS[0] || '') && !diasEv.has(d)), soEv = evS.filter((d) => d >= (csS[0] || '9') && !diasCons.has(d));
+    if (soCons.length) obs.push({nivel: 'atencao', texto: `Dias com consumo e sem eventos (condutor não identificável): ${faixas(soCons).join('; ')}.`});
+    if (soEv.length) obs.push({nivel: 'atencao', texto: `Dias com eventos e sem consumo diário (sem média no dia): ${faixas(soEv).join('; ')}.`});
+    const meses = Array.from(new Set(consumo_u.map((c) => c.mes))).sort();
+    for (const m of meses) {
+      const v = consumo_u.filter((c) => c.mes === m), mens = v.filter((c) => !c.data), dia = v.filter((c) => c.data);
+      const nome = `${m.slice(5, 7)}/${m.slice(0, 4)}`;
+      if (mens.length && !dia.length) obs.push({nivel: 'info', texto: `${nome}: só o consolidado do mês, sem consumo por dia${evS.some((d) => d.startsWith(m)) ? '' : ' e sem relatório de eventos'}. Não entra na média por dia, na média por motorista nem nas categorias.`});
+      if (mens.length && dia.length) {
+        const kmM = d3.sum(mens, (c) => num(c.km)), kmD = d3.sum(dia, (c) => num(c.km));
+        if (kmM > 0) obs.push({nivel: 'info', texto: `${nome}: a soma dos relatórios diários dá ${String(Math.round((kmD / kmM - 1) * 1000) / 10).replace('.', ',')}% a mais de km em relação ao consolidado do mês. Os totais do mês usam o consolidado, que bate com o hodômetro.`});
+      }
+    }
+    const fora = Array.from(new Set(vd_condutor.filter((r) => r.data >= '2026-11-01' && !r.na_relacao).map((r) => r.condutor))).sort();
+    obs.push({nivel: fora.length ? 'atencao' : 'ok', texto: fora.length ? `Motoristas fora da relação de categorias, tratados como PX até confirmação: ${fora.join(', ')}.` : 'Todos os motoristas de novembro estão na relação de categorias.'});
+    for (const [, g] of d3.group(ajustes || [], (a) => `${a.veiculo}|${a.motorista}`)) {
+      const ds = g.map((a) => a.data).sort(), a = g[0];
+      const quando = ds.length === 1 ? `em ${br(ds[0])}` : `em ${ds.length} dias de ${br(ds[0])} a ${br(ds[ds.length - 1])}`;
+      obs.push({nivel: 'info', texto: `Ajuste manual: ${a.veiculo} ${quando} atribuído a ${a.motorista}, por definição da Encaixe.`});
+    }
+    obs.push({nivel: 'info', texto: 'Categorias de motorista valem a partir de 01/11/2026.'});
+    return obs;
+  }
+});
+
+// período livre (de/até) escolhido na página; quando existe, vale no lugar de mês e dia
+const ncFaixa = () => { const p = dash.params(); let a = p.ini || '', b = p.fim || ''; if (a && b && a > b) [a, b] = [b, a]; return a || b ? [a || '0000-00-00', b || '9999-12-31'] : null; };
+
+dash.calc('eventos_f', {
+  title: 'Eventos do período selecionado',
+  description: 'Eventos sem duplicidade, restritos à categoria, ao mês e ao dia escolhidos na página.',
+  inputs: ['eventos_cat'],
+  fn: (eventos_cat) => {
+    const p = dash.params(), mes = p.mes || '', dia = p.dia || '', fx = ncFaixa();
+    if (fx) return eventos_cat.filter((e) => e.data >= fx[0] && e.data <= fx[1]);
+    return eventos_cat.filter((e) => (!mes || String(e.data).startsWith(mes)) && (!dia || e.data === dia));
+  }
+});
+
+dash.calc('consumo_f', {
+  title: 'Consumo do período selecionado',
+  description: 'Consumo usado nos totais do período: o consolidado do mês quando existe (é o que bate com o hodômetro); os diários só para dias escolhidos ou para meses sem consolidado.',
+  inputs: ['consumo_cat'],
+  fn: (consumo_cat) => {
+    const p = dash.params(), mes = p.mes || '', dia = p.dia || '', fx = ncFaixa();
+    if (fx) return consumo_cat.filter((c) => c.data && c.data >= fx[0] && c.data <= fx[1]);
+    if (dia) return consumo_cat.filter((c) => c.data === dia);
+    const sel = consumo_cat.filter((c) => !mes || c.mes === mes);
+    // um veículo-mês nunca soma o consolidado e os diários: com consolidado, os diários ficam só para o detalhe por dia
+    const temMes = new Set(sel.filter((c) => !c.data).map((c) => `${c.veiculo}|${c.mes}`));
+    return sel.filter((c) => !c.data || !temMes.has(`${c.veiculo}|${c.mes}`));
+  }
+});
+
+dash.calc('consumo_dia_f', {
+  title: 'Consumo diário do período selecionado',
+  description: 'Somente os relatórios diários de consumo, restritos ao mês e ao dia escolhidos; base da média por dia e da identificação de condutores.',
+  inputs: ['consumo_cat'],
+  fn: (consumo_cat) => {
+    const p = dash.params(), mes = p.mes || '', dia = p.dia || '', fx = ncFaixa();
+    if (fx) return consumo_cat.filter((c) => c.data && c.data >= fx[0] && c.data <= fx[1]);
+    return consumo_cat.filter((c) => c.data && (!mes || c.mes === mes) && (!dia || c.data === dia));
+  }
+});
+
+dash.calc('periodo', {
+  title: 'Período analisado',
+  description: 'Primeiro e último registro da base no período selecionado, e quantos dias têm relatório de consumo.',
+  inputs: ['eventos_f', 'consumo_f'],
+  fn: (eventos_f, consumo_f) => {
+    const fimMes = (m) => { const [a, mm] = m.split('-').map(Number); return `${m}-${String(new Date(Date.UTC(a, mm, 0)).getUTCDate()).padStart(2, '0')}`; };
+    const diasDoMes = (m) => { const out = []; const ult = +fimMes(m).slice(8); for (let d = 1; d <= ult; d++) out.push(`${m}-${String(d).padStart(2, '0')}`); return out; };
+    const mesesCons = Array.from(new Set(consumo_f.filter((c) => !c.data).map((c) => c.mes))).sort();
+    const ts = [...eventos_f.map((e) => `${e.data}T${e.hora}`), ...consumo_f.filter((c) => c.data).map((c) => `${c.data}T00:00:00`),
+      ...mesesCons.flatMap((m) => [`${m}-01T00:00:00`, `${fimMes(m)}T23:59:59`])].sort();
+    if (!ts.length) return [];
+    const ini = ts[0], fim = ts[ts.length - 1];
+    const dia = (s) => { const [a, m, d] = s.slice(0, 10).split('-'); return `${d}/${m}/${a}`; };
+    const hm = (s) => s.slice(11, 16);
+    const texto = ini.slice(0, 10) === fim.slice(0, 10) ? `${dia(ini)}, ${hm(ini)} às ${hm(fim)}` : `${dia(ini)} a ${dia(fim)}`;
+    const diasEv = new Set(eventos_f.map((e) => e.data));
+    const diasCons = new Set(consumo_f.map((c) => c.data).filter(Boolean));
+    for (const m of mesesCons) for (const d of diasDoMes(m)) diasCons.add(d);
+    const dias = new Set([...diasEv, ...diasCons]);
+    return [{inicio: `${dia(ini)} ${ini.slice(11)}`, fim: `${dia(fim)} ${fim.slice(11)}`, texto, dias_periodo: dias.size, dias_consumo: diasCons.size, dias_eventos: diasEv.size, registros: eventos_f.length}];
+  }
+});
+
+dash.calc('motorista_dia', {
+  title: 'Condutor de cada veículo por dia',
+  description: 'Para cada veículo e dia com consumo diário: o condutor (ou os condutores, quando o dia foi dividido por horário) com km e litros da parte de cada um.',
+  inputs: ['consumo_dia_f', 'eventos_f', 'vd_condutor'],
+  fn: (consumo_dia_f, eventos_f, vd_condutor) => {
+    const num = (v) => { const n = +v; return Number.isFinite(n) ? n : 0; };
+    const cat = dash.params().cat || '';
+    const trechos = d3.group(vd_condutor, (r) => r.chave);
+    const ev = d3.group(eventos_f, (e) => `${e.veiculo}|${e.data}`);
+    const out = [];
+    for (const c of consumo_dia_f.filter((c) => num(c.km) > 0)) {
+      const k = `${c.veiculo}|${c.data}`;
+      let ts = trechos.get(k) || [{condutor: 'Sem eventos no dia', fracao: 1, t0: -1, t1: 86400, categoria: 'Sem identificação'}];
+      if (cat) ts = ts.filter((r) => r.categoria === cat);
+      const den = cat ? d3.sum(ts, (r) => r.fracao) : 1;
+      const lista = ev.get(k) || [];
+      const ident = lista.filter((e) => e.motorista && e.motorista !== 'Sem motorista');
+      for (const r of ts) {
+        const f = den > 0 ? r.fracao / den : 0;
+        if (!(f > 0)) continue;
+        out.push({veiculo: c.veiculo, data: c.data, mes: c.mes, grupo_modelo: c.grupo_modelo, km: num(c.km) * f, litros: num(c.litros) * f, condutor: r.condutor,
+          verde: num(c.pct_verde) + num(c.pct_verde_econ), t0: r.t0, t1: r.t1, fracao: r.fracao, dividido: ts.length > 1 || r.fracao < 1,
+          pct_identificado: lista.length ? Math.round(ident.length / lista.length * 100) : null, condutores_no_dia: new Set(ident.map((e) => e.motorista)).size});
+      }
+    }
+    return out;
+  }
+});
+
+dash.calc('motoristas', {
+  title: 'Média de consumo por motorista',
+  description: 'Km e litros dos dias atribuídos a cada motorista, média (km/l) e desvio em relação à média dos modelos que ele dirigiu.',
+  inputs: ['motorista_dia'],
+  fn: (motorista_dia) => {
+    const grupos = d3.rollup(motorista_dia.filter((r) => r.litros > 0), (v) => d3.sum(v, (r) => r.km) / d3.sum(v, (r) => r.litros), (r) => r.grupo_modelo);
+    const fora = new Set(['Sem identificação', 'Sem eventos no dia']);
+    return d3.rollups(motorista_dia.filter((r) => !fora.has(r.condutor)), (v) => {
+      const km = d3.sum(v, (r) => r.km), l = d3.sum(v, (r) => r.litros);
+      const esperado = d3.sum(v, (r) => (grupos.get(r.grupo_modelo) ? r.km / grupos.get(r.grupo_modelo) : r.litros));
+      return {km: Math.round(km * 10) / 10, litros: Math.round(l * 10) / 10, kml: l > 0 ? Math.round(km / l * 100) / 100 : null,
+        desvio_kml_pct: l > 0 && esperado > 0 ? Math.round((esperado / l - 1) * 1000) / 10 : null,
+        dias: new Set(v.map((r) => r.data)).size, veiculos: Array.from(new Set(v.map((r) => r.veiculo))).sort().join(', ')};
+    }, (r) => r.condutor).map(([motorista, o]) => ({motorista, ...o})).sort((a, b) => b.km - a.km);
+  }
+});
+
+dash.calc('cobertura_motorista', {
+  title: 'Cobertura da identificação de condutores',
+  description: 'Quanto dos km com consumo diário no período foi atribuído a um motorista identificado.',
+  inputs: ['motorista_dia'],
+  fn: (motorista_dia) => {
+    const tot = d3.sum(motorista_dia, (r) => r.km);
+    const s = (f) => d3.sum(motorista_dia.filter(f), (r) => r.km);
+    const sem = s((r) => r.condutor === 'Sem identificação'), semEv = s((r) => r.condutor === 'Sem eventos no dia');
+    return [{km_diario: Math.round(tot), km_identificado: Math.round(tot - sem - semEv), km_sem_id: Math.round(sem), km_sem_eventos: Math.round(semEv),
+      pct_identificado: tot > 0 ? Math.round((tot - sem - semEv) / tot * 100) : null}];
+  }
+});
+
+dash.calc('pontuacao', {
+  title: 'Pontuação dos condutores',
+  description: 'Nota de 0 a 100 por motorista, pela posição relativa em oito critérios medidos nos dias atribuídos a ele: consumo vs. modelo, faixa verde, tempo acima do limite, eventos acima de 100 km/h, pico de velocidade, banguela, motor parado ligado e condução brusca.',
+  inputs: ['motorista_dia', 'eventos_f', 'eventos_u'],
+  fn: (motorista_dia, eventos_f, eventos_u) => {
+    const PESOS = {consumo: 25, verde: 15, limite: 15, alerta: 10, pico: 5, banguela: 10, parado: 5, brusca: 15};
+    const KM_MIN = 500, DIAS_MIN = 3;
+    const num = (v) => { const n = +v; return Number.isFinite(n) ? n : 0; };
+    const intervalo = (e) => { const [h, m, s] = String(e.hora).split(':').map(Number); const fim = Date.parse(`${e.data}T00:00:00Z`) / 1000 + h * 3600 + m * 60 + s; return [fim - num(e.duracao_s), fim]; };
+    const uniao = (evs) => { const iv = evs.map(intervalo).sort((a, b) => a[0] - b[0]); let tot = 0, cs = null, ce = null; for (const [a, b] of iv) { if (cs === null) { cs = a; ce = b; } else if (a <= ce) { ce = Math.max(ce, b); } else { tot += ce - cs; cs = a; ce = b; } } if (cs !== null) tot += ce - cs; return tot; };
+    const peso = {'Freada brusca': 1, 'Arrancada brusca': 1, 'Excesso de rotação': 1, 'Força G lateral (fraca)': 1, 'Força G lateral (média)': 3, 'Força G lateral (forte)': 5, 'Cinto de segurança': 5};
+    const evDia = d3.group(eventos_f, (e) => `${e.veiculo}|${e.data}`);
+    const segH = (h) => { const [a, b, c] = String(h).split(':').map(Number); return a * 3600 + b * 60 + c; };
+    // eventos do trecho do motorista (dia inteiro quando não foi dividido)
+    const ev = {get: (k, r) => { const l = evDia.get(k) || []; return r && r.t0 != null && (r.t0 >= 0 || r.t1 < 86400) ? l.filter((e) => { const s = segH(e.hora); return s > r.t0 && s <= r.t1; }) : l; }};
+    const grupos = d3.rollup(motorista_dia.filter((r) => r.litros > 0), (v) => d3.sum(v, (r) => r.km) / d3.sum(v, (r) => r.litros), (r) => r.grupo_modelo);
+    const fora = new Set(['Sem identificação', 'Sem eventos no dia']);
+    // velocidade só conta a partir do primeiro dia em que o veículo registrou excesso de velocidade na base
+    const inicioVel = d3.rollup(eventos_u.filter((e) => String(e.evento).startsWith('Excesso de velocidade')), (v) => d3.min(v, (e) => e.data), (e) => e.veiculo);
+    const KM_VEL_MIN = 300;
+    const linhas = d3.rollups(motorista_dia.filter((r) => !fora.has(r.condutor)), (dias) => {
+      const km = d3.sum(dias, (r) => r.km), l = d3.sum(dias, (r) => r.litros);
+      const esperado = d3.sum(dias, (r) => (grupos.get(r.grupo_modelo) ? r.km / grupos.get(r.grupo_modelo) : r.litros));
+      const evs = dias.flatMap((r) => ev.get(`${r.veiculo}|${r.data}`, r));
+      const diasVel = dias.filter((r) => inicioVel.has(r.veiculo) && r.data >= inicioVel.get(r.veiculo));
+      const kmVel = d3.sum(diasVel, (r) => r.km);
+      const vel = diasVel.flatMap((r) => ev.get(`${r.veiculo}|${r.data}`, r)).filter((e) => String(e.evento).startsWith('Excesso de velocidade'));
+      const velOk = kmVel >= KM_VEL_MIN;
+      // tempo sem sobreposição: por veículo, depois somado
+      const seg = (lista) => d3.sum(Array.from(d3.group(lista, (e) => e.veiculo).values()), uniao);
+      const por100 = (n) => (km > 0 ? n / km * 100 : 0);
+      return {
+        km: Math.round(km), litros: Math.round(l), dias: new Set(dias.map((r) => `${r.veiculo}|${r.data}`)).size,
+        kml: l > 0 ? Math.round(km / l * 100) / 100 : null,
+        desvio_kml_pct: l > 0 && esperado > 0 ? Math.round((esperado / l - 1) * 1000) / 10 : null,
+        verde_pct: km > 0 ? Math.round(d3.sum(dias, (r) => r.verde * r.km) / km * 10) / 10 : null,
+        km_vel: Math.round(kmVel),
+        min_acima_100km: velOk ? Math.round(seg(vel) / 60 / kmVel * 100 * 100) / 100 : null,
+        ev100_100km: velOk ? Math.round(vel.filter((e) => num(e.velocidade_kmh) > 100).length / kmVel * 100 * 100) / 100 : null,
+        pico_kmh: velOk ? (vel.length ? d3.max(vel, (e) => num(e.velocidade_kmh)) : 0) : null,
+        banguela_100km: Math.round(por100(evs.filter((e) => e.evento === 'Banguela').length) * 100) / 100,
+        parado_h_100km: Math.round(por100(seg(evs.filter((e) => e.evento === 'Tempo parado')) / 3600) * 1000) / 1000,
+        brusca_100km: Math.round(por100(d3.sum(evs, (e) => peso[e.evento] || 0)) * 100) / 100,
+        veiculos: Array.from(new Set(dias.map((r) => r.veiculo))).sort().join(', ')
+      };
+    }, (r) => r.condutor).map(([motorista, o]) => ({motorista, ...o}));
+    const elegiveis = linhas.filter((r) => r.km >= KM_MIN && r.dias >= DIAS_MIN && r.desvio_kml_pct != null);
+    // posição relativa (0 = pior, 1 = melhor), empates com a média das posições
+    const posicao = (campo, maiorMelhor) => {
+      const vals = elegiveis.map((r) => r[campo]).filter((v) => v != null);
+      const n = vals.length;
+      return (v) => {
+        if (n < 2) return 1;
+        const piores = vals.filter((x) => (maiorMelhor ? x < v : x > v)).length;
+        const iguais = vals.filter((x) => x === v).length;
+        return (piores + (iguais - 1) / 2) / (n - 1);
+      };
+    };
+    const crit = {
+      consumo: ['desvio_kml_pct', true], verde: ['verde_pct', true], limite: ['min_acima_100km', false], alerta: ['ev100_100km', false],
+      pico: ['pico_kmh', false], banguela: ['banguela_100km', false], parado: ['parado_h_100km', false], brusca: ['brusca_100km', false]
+    };
+    const fns = Object.fromEntries(Object.entries(crit).map(([k, [c, m]]) => [k, posicao(c, m)]));
+    for (const r of linhas) {
+      const ok = elegiveis.includes(r);
+      let tot = 0, pesoUsado = 0;
+      for (const k in crit) {
+        const v = r[crit[k][0]];
+        const p = ok && v != null ? fns[k](v) * PESOS[k] : null;
+        r['pts_' + k] = p == null ? null : Math.round(p * 10) / 10;
+        if (p != null) { tot += p; pesoUsado += PESOS[k]; }
+      }
+      // sem velocidade monitorada, a nota é proporcional aos critérios disponíveis
+      if (ok && pesoUsado > 0 && pesoUsado < 100) { const f = 100 / pesoUsado; tot *= f; for (const k in crit) if (r['pts_' + k] != null) r['pts_' + k] = Math.round(r['pts_' + k] * f * 10) / 10; }
+      r.criterios = ok ? (pesoUsado === 100 ? 'todos' : 'sem velocidade') : null;
+      r.pontuacao = ok ? Math.round(tot) : null;
+      r.classe = !ok ? 'Fora da pontuação' : tot >= 75 ? 'Destaque' : tot >= 60 ? 'Bom' : tot >= 40 ? 'Atenção' : 'Crítico';
+    }
+    const ord = linhas.sort((a, b) => (b.pontuacao ?? -1) - (a.pontuacao ?? -1) || b.km - a.km);
+    ord.forEach((r, i) => { r.posicao = r.pontuacao == null ? null : i + 1; });
+    return ord;
+  }
+});
+
+dash.calc('base', {
+  title: 'Base cruzada por veículo',
+  description: 'Consumo de cada veículo somado aos seus eventos no período, sem duplicidade, com rankings e índice de não conformidade.',
+  inputs: ['consumo_f', 'eventos_f', 'motorista_dia'],
+  fn: (consumo_f, eventos_f, motorista_dia) => {
+    const P = {velocidade: 30, rendimento: 25, banguela: 15, verde: 15, parado: 10, outros: 5};
+    const KM_MIN = 50, LIMITE = 100;
+    const num = (v) => { const n = +v; return Number.isFinite(n) ? n : 0; };
+    const r2 = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
+    // a hora do evento é o momento em que ele terminou; o tempo sobreposto conta uma vez só
+    const intervalo = (e) => { const [h, m, s] = String(e.hora).split(':').map(Number); const fim = Date.parse(`${e.data}T00:00:00Z`) / 1000 + h * 3600 + m * 60 + s; return [fim - num(e.duracao_s), fim]; };
+    const uniao = (evs) => { const iv = evs.map(intervalo).sort((a, b) => a[0] - b[0]); let tot = 0, cs = null, ce = null; for (const [a, b] of iv) { if (cs === null) { cs = a; ce = b; } else if (a <= ce) { ce = Math.max(ce, b); } else { tot += ce - cs; cs = a; ce = b; } } if (cs !== null) tot += ce - cs; return tot; };
+    const ehVel = (e) => String(e.evento).startsWith('Excesso de velocidade');
+    const ehOutro = (e) => !ehVel(e) && e.evento !== 'Banguela' && e.evento !== 'Tempo parado';
+    const consDia = new Set(consumo_f.filter((c) => c.data).map((c) => `${c.veiculo}|${c.data}`));
+    const consMes = new Set(consumo_f.filter((c) => !c.data).map((c) => `${c.veiculo}|${c.mes}`));
+    const coberto = (veiculo, data) => consDia.has(`${veiculo}|${data}`) || consMes.has(`${veiculo}|${data.slice(0, 7)}`);
+    // km estimado pelo hodômetro em dias sem relatório de consumo
+    const hodDia = d3.rollup(eventos_f.filter((e) => num(e.hodometro_km) > 0), (v) => d3.max(v, (e) => num(e.hodometro_km)) - d3.min(v, (e) => num(e.hodometro_km)), (e) => e.veiculo, (e) => e.data);
+    const cons = d3.group(consumo_f, (c) => c.veiculo);
+    const porVeic = d3.group(eventos_f, (e) => e.veiculo);
+    // nome do veículo: condutor com mais km nos dias com consumo diário; sem isso, o mais frequente nos eventos
+    const kmCondutor = d3.rollup(motorista_dia.filter((r) => r.condutor !== 'Sem eventos no dia'), (v) => d3.sum(v, (r) => r.km), (r) => r.veiculo, (r) => r.condutor);
+    const modelo = new Map(consumo_f.map((c) => [c.veiculo, c.grupo_modelo]));
+    const grupos = d3.rollup(consumo_f.filter((c) => num(c.km) > 0 && num(c.litros) > 0), (v) => d3.sum(v, (c) => num(c.km)) / d3.sum(v, (c) => num(c.litros)), (c) => c.grupo_modelo);
+    const veics = Array.from(new Set([...consumo_f.map((c) => c.veiculo), ...eventos_f.map((e) => e.veiculo)]));
+    // taxas de eventos só usam km de dias/meses que têm eventos de telemetria
+    const evDias = new Set(eventos_f.map((e) => e.data)), evMeses = new Set(eventos_f.map((e) => String(e.data).slice(0, 7)));
+    const temEvento = (c) => (c.data ? evDias.has(c.data) : evMeses.has(c.mes));
+    const rows = veics.map((veiculo) => {
+      const cv = cons.get(veiculo) || [];
+      const ev = porVeic.get(veiculo) || [];
+      const kmCons = d3.sum(cv, (c) => num(c.km)), litros = d3.sum(cv, (c) => num(c.litros));
+      let kmEst = 0;
+      for (const [data, km] of (hodDia.get(veiculo) || new Map())) if (!coberto(veiculo, data)) kmEst += km;
+      const km = kmCons + kmEst;
+      const kmEv = d3.sum(cv.filter(temEvento), (c) => num(c.km)) + kmEst;
+      const kml = kmCons > 0 && litros > 0 ? kmCons / litros : null;
+      const mod = modelo.get(veiculo) || null;
+      const kmlg = mod ? grupos.get(mod) || null : null;
+      const pond = (f) => kmCons > 0 ? d3.sum(cv, (c) => num(c[f]) * num(c.km)) / kmCons : d3.mean(cv, (c) => num(c[f]));
+      // consumo só entra em rankings e no índice com pelo menos 50 km no relatório de consumo
+      const consValido = kmCons >= KM_MIN;
+      const verde = consValido ? pond('pct_verde') + pond('pct_verde_econ') : null;
+      const vel = ev.filter(ehVel);
+      const vel100 = vel.filter((e) => num(e.velocidade_kmh) > LIMITE);
+      const ident = ev.filter((e) => e.motorista && e.motorista !== 'Sem motorista');
+      const contagem = d3.rollups(ident, (v) => v.length, (e) => e.motorista).sort((a, b) => b[1] - a[1]);
+      const minAcima = uniao(vel) / 60;
+      const banguela = ev.filter((e) => e.evento === 'Banguela').length;
+      const pico = vel.length ? vel.reduce((a, b) => (num(b.velocidade_kmh) > num(a.velocidade_kmh) ? b : a)) : null;
+      return {
+        veiculo,
+        motorista: (() => {
+          const m = kmCondutor.get(veiculo);
+          if (m && m.size) { const top = Array.from(m).sort((a, b) => b[1] - a[1])[0][0]; return top === 'Sem identificação' ? 'Sem motorista' : top; }
+          return contagem.length ? contagem[0][0] : ev.length ? 'Sem motorista' : 'Motorista não informado';
+        })(),
+        grupo_modelo: mod || '—',
+        km: r2(km, 1), km_cons: r2(kmCons, 1), km_est: r2(kmEst, 1), litros: cv.length ? r2(litros, 1) : null,
+        kml: kml == null ? null : r2(kml, 2), kml_grupo: kmlg == null ? null : r2(kmlg, 2),
+        desvio_kml_pct: consValido && kml != null && kmlg ? r2((kml / kmlg - 1) * 100, 1) : null,
+        cons_valido: consValido,
+        verde_total_pct: verde == null ? null : r2(verde, 1),
+        ev_velocidade: vel.length,
+        min_acima: r2(minAcima, 1),
+        km_ev: r2(kmEv, 1),
+        avaliado_ev: kmEv >= KM_MIN,
+        min_acima_100km: kmEv > 0 ? minAcima / kmEv * 100 : 0,
+        vel_max: pico ? num(pico.velocidade_kmh) : null,
+        pico_quando: pico ? `${pico.data.slice(8, 10)}/${pico.data.slice(5, 7)} ${pico.hora}` : null,
+        ev_100: vel100.length,
+        min_100: r2(uniao(vel100) / 60, 1),
+        banguela,
+        banguela_100km: kmEv > 0 ? banguela / kmEv * 100 : 0,
+        parado_h: r2(uniao(ev.filter((e) => e.evento === 'Tempo parado')) / 3600, 2),
+        outros: ev.filter(ehOutro).length,
+        pct_sem_id: ev.length ? r2((ev.length - ident.length) / ev.length * 100, 0) : null,
+        avaliado: km >= KM_MIN
+      };
+    });
+    const av = rows.filter((r) => r.avaliado);
+    const valor = {
+      velocidade: (r) => r.min_acima_100km,
+      rendimento: (r) => r.desvio_kml_pct == null ? 0 : Math.max(0, -r.desvio_kml_pct),
+      banguela: (r) => r.banguela_100km,
+      verde: (r) => r.verde_total_pct == null ? 0 : 100 - r.verde_total_pct,
+      parado: (r) => r.parado_h,
+      outros: (r) => r.outros
+    };
+    const maximo = {};
+    for (const k in valor) maximo[k] = d3.max(av, valor[k]) || 0;
+    for (const r of rows) {
+      let tot = 0;
+      for (const k in valor) {
+        const p = r.avaliado && maximo[k] > 0 ? valor[k](r) / maximo[k] * P[k] : (r.avaliado ? 0 : null);
+        r['pts_' + k] = p === null ? null : r2(p, 1);
+        if (p !== null) tot += p;
+      }
+      r.indice = r.avaliado ? Math.round(tot) : null;
+    }
+    const alerta = rows.filter((r) => r.ev_100 > 0).sort((a, b) => b.ev_100 - a.ev_100 || b.vel_max - a.vel_max);
+    alerta.forEach((r, i) => { r.pos_100 = i + 1; });
+    const ord = rows.slice().sort((a, b) => (b.indice ?? -1) - (a.indice ?? -1) || b.km - a.km);
+    ord.forEach((r, i) => { r.posicao = r.avaliado ? i + 1 : null; if (r.pos_100 === undefined) r.pos_100 = null; });
+    return ord;
+  }
+});
+
+dash.calc('kpis', {
+  title: 'Indicadores do período',
+  description: 'Totais da frota no período, sem duplicidade: km, litros, média de consumo e identificação de motorista.',
+  inputs: ['consumo_f', 'eventos_f', 'base'],
+  fn: (consumo_f, eventos_f, base) => {
+    const num = (v) => { const n = +v; return Number.isFinite(n) ? n : 0; };
+    const kmCons = d3.sum(consumo_f, (c) => num(c.km)), l = d3.sum(consumo_f, (c) => num(c.litros));
+    const kmEst = d3.sum(base, (r) => r.km_est);
+    const sem = eventos_f.filter((e) => e.motorista === 'Sem motorista').length;
+    return [{
+      km_total: Math.round(kmCons + kmEst), km_cons: Math.round(kmCons), km_est: Math.round(kmEst),
+      litros_total: consumo_f.length ? Math.round(l) : null,
+      kml_frota: l > 0 ? Math.round(kmCons / l * 100) / 100 : null,
+      pct_sem_motorista: eventos_f.length ? Math.round(sem / eventos_f.length * 100) : null
+    }];
+  }
+});
+
+dash.calc('custos', {
+  title: 'Custo do diesel',
+  description: 'Litros de cada dia vezes o preço médio do diesel do mês: custo por km e gasto médio por mês.',
+  inputs: ['consumo_f', 'preco'],
+  fn: (consumo_f, preco) => {
+    const num = (v) => { const n = +String(v ?? '').replace(',', '.'); return Number.isFinite(n) ? n : 0; };
+    const tabela = new Map(preco.filter((p) => num(p.preco_litro_rs) > 0).map((p) => [String(p.mes), num(p.preco_litro_rs)]));
+    const meses = Array.from(new Set(consumo_f.map((c) => c.mes))).sort();
+    const vazio = {meses: meses.length, meses_sem_preco: '', custo_total: null, custo_km: null, gasto_mes: null, preco_medio: null};
+    if (!meses.length) return [vazio];
+    const sem = meses.filter((m) => !tabela.has(m));
+    if (sem.length) return [{...vazio, meses_sem_preco: sem.join(',')}];
+    const custo = d3.sum(consumo_f, (c) => num(c.litros) * tabela.get(c.mes));
+    const km = d3.sum(consumo_f, (c) => num(c.km)), litros = d3.sum(consumo_f, (c) => num(c.litros));
+    return [{
+      meses: meses.length, meses_sem_preco: '',
+      custo_total: Math.round(custo * 100) / 100,
+      custo_km: km > 0 ? Math.round(custo / km * 1000) / 1000 : null,
+      gasto_mes: Math.round(custo / meses.length * 100) / 100,
+      preco_medio: litros > 0 ? Math.round(custo / litros * 1000) / 1000 : null
+    }];
+  }
+});
+
+dash.calc('comparativo', {
+  title: 'Economia ou gasto a mais vs. período anterior',
+  description: 'Compara a média (km/l) do período com a do período anterior: dia escolhido vs. dia anterior com consumo; mês escolhido (ou, sem seleção, o último mês da base) vs. mês anterior. Litros que os km do período gastariam na média anterior, menos os litros reais, vezes o preço do diesel do mês do período. Positivo = economia.',
+  inputs: ['consumo_cat', 'preco'],
+  fn: (consumo_cat, preco) => {
+    const p = dash.params(), num = (v) => { const n = +String(v ?? '').replace(',', '.'); return Number.isFinite(n) ? n : 0; };
+    const tabela = new Map(preco.filter((x) => num(x.preco_litro_rs) > 0).map((x) => [String(x.mes), num(x.preco_litro_rs)]));
+    const tot = (rows) => ({km: d3.sum(rows, (c) => num(c.km)), l: d3.sum(rows, (c) => num(c.litros))});
+    const doMes = (m) => { const sel = consumo_cat.filter((c) => c.mes === m); const t = new Set(sel.filter((c) => !c.data).map((c) => c.veiculo)); return sel.filter((c) => !c.data || !t.has(c.veiculo)); };
+    let modo, atual, anterior, rowsA, rowsB, mesPreco, dias = 0, diasMes = 0, soDiarios = false;
+    const fx = ncFaixa();
+    if (fx) {
+      const comDado = consumo_cat.filter((c) => c.data && num(c.litros) > 0);
+      const ds = comDado.map((c) => c.data).sort();
+      const a = fx[0] < (ds[0] || fx[0]) ? ds[0] : fx[0], b = fx[1] > (ds[ds.length - 1] || fx[1]) ? ds[ds.length - 1] : fx[1];
+      const dia = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+      const n = a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1 : 0;
+      modo = 'período'; atual = a && b ? `${a}|${b}` : null; mesPreco = b ? b.slice(0, 7) : null;
+      anterior = n > 0 ? `${dia(a, -n)}|${dia(a, -1)}` : null;
+      rowsA = comDado.filter((c) => c.data >= a && c.data <= b);
+      rowsB = anterior ? comDado.filter((c) => c.data >= dia(a, -n) && c.data <= dia(a, -1)) : [];
+    } else if (p.dia) {
+      const ds = Array.from(new Set(consumo_cat.filter((c) => c.data && num(c.litros) > 0).map((c) => c.data))).sort();
+      const i = ds.indexOf(p.dia);
+      modo = 'dia'; atual = p.dia; anterior = i > 0 ? ds[i - 1] : null; mesPreco = p.dia.slice(0, 7);
+      rowsA = consumo_cat.filter((c) => c.data === atual); rowsB = anterior ? consumo_cat.filter((c) => c.data === anterior) : [];
+    } else {
+      const ms = Array.from(new Set(consumo_cat.filter((c) => num(c.litros) > 0).map((c) => c.mes))).sort();
+      atual = p.mes || ms[ms.length - 1] || null; const i = ms.indexOf(atual);
+      modo = 'mês'; anterior = i > 0 ? ms[i - 1] : null; mesPreco = atual;
+      rowsA = atual ? doMes(atual) : []; rowsB = anterior ? doMes(anterior) : [];
+      soDiarios = rowsA.length > 0 && rowsA.every((c) => c.data);
+      dias = new Set(rowsA.map((c) => c.data).filter(Boolean)).size;
+      if (atual) { const [y, m] = atual.split('-').map(Number); diasMes = new Date(y, m, 0).getDate(); }
+    }
+    const A = tot(rowsA), B = tot(rowsB), preco_l = tabela.get(mesPreco) ?? null;
+    const base = {modo, atual, anterior, auto: !fx && !p.dia && !p.mes, kml_atual: null, kml_anterior: null, var_pct: null, litros_dif: null, valor_rs: null, preco_l, projecao_mes: null, dias, dias_mes: diasMes, situacao: ''};
+    if (!atual || !(A.l > 0)) return [{...base, situacao: 'sem consumo no período'}];
+    const kA = A.km / A.l;
+    if (!anterior || !(B.l > 0)) return [{...base, kml_atual: Math.round(kA * 100) / 100, situacao: 'sem período anterior'}];
+    const kB = B.km / B.l, litrosDif = A.km / kB - A.l;
+    const r = {...base, kml_atual: Math.round(kA * 100) / 100, kml_anterior: Math.round(kB * 100) / 100, var_pct: Math.round((kA / kB - 1) * 1000) / 10, litros_dif: Math.round(litrosDif)};
+    if (preco_l == null) return [{...r, situacao: 'sem preço'}];
+    const valor = litrosDif * preco_l;
+    r.valor_rs = Math.round(valor * 100) / 100;
+    if (modo === 'mês' && soDiarios && dias > 0 && dias < diasMes) r.projecao_mes = Math.round(valor / dias * diasMes * 100) / 100;
+    r.situacao = 'ok';
+    return [r];
+  }
+});
+
+dash.calc('evol_mes', {
+  title: 'Média de consumo por mês',
+  description: 'Km, litros e média (km/l) da frota em cada mês da base; meses sem relatório de consumo ficam sem média.',
+  inputs: ['consumo_cat', 'datas'],
+  fn: (consumo_cat, datas) => {
+    const consumo_u = consumo_cat;
+    const num = (v) => { const n = +v; return Number.isFinite(n) ? n : 0; };
+    const g = d3.group(consumo_u, (c) => c.mes);
+    return Array.from(new Set([...datas.map((d) => d.mes), ...consumo_u.map((c) => c.mes)])).sort().map((mes) => {
+      const todos = g.get(mes) || [];
+      const temMes = new Set(todos.filter((c) => !c.data).map((c) => c.veiculo));
+      const v = todos.filter((c) => !c.data || !temMes.has(c.veiculo));
+      const km = d3.sum(v, (c) => num(c.km)), l = d3.sum(v, (c) => num(c.litros));
+      const dias = new Set(todos.map((c) => c.data).filter(Boolean)).size;
+      return {mes, km: Math.round(km), litros: Math.round(l), kml: l > 0 ? Math.round(km / l * 100) / 100 : null, dias_consumo: dias,
+        base: !v.length ? 'sem consumo' : temMes.size ? (dias ? `consolidado do mês (com ${dias} dia(s) de detalhe diário)` : 'consolidado do mês') : 'relatórios diários'};
+    });
+  }
+});
+
+dash.calc('evol_dia', {
+  title: 'Média de consumo por dia',
+  description: 'Km, litros e média (km/l) da frota em cada dia da base; dias sem relatório de consumo ficam sem média.',
+  inputs: ['consumo_cat', 'datas'],
+  fn: (consumo_cat, datas) => {
+    const consumo_u = consumo_cat;
+    const num = (v) => { const n = +v; return Number.isFinite(n) ? n : 0; };
+    const g = d3.group(consumo_u.filter((c) => c.data), (c) => c.data);
+    return datas.filter((d) => d.data).map(({data, mes}) => {
+      const v = g.get(data) || [];
+      const km = d3.sum(v, (c) => num(c.km)), l = d3.sum(v, (c) => num(c.litros));
+      return {data, mes, km: Math.round(km), litros: Math.round(l), kml: l > 0 ? Math.round(km / l * 100) / 100 : null};
+    });
+  }
+});
+
+dash.calc('rank_eventos', {
+  title: 'Eventos por veículo e tipo',
+  description: 'Quantidade de cada tipo de evento por veículo no período e a taxa a cada 100 km, para veículos com pelo menos 50 km.',
+  inputs: ['eventos_f', 'base'],
+  fn: (eventos_f, base) => {
+    const av = base.filter((r) => r.avaliado_ev && r.km_ev > 0);
+    const tipos = d3.rollups(eventos_f.filter((e) => e.evento !== 'Tempo parado'), (v) => v.length, (e) => e.evento).sort((a, b) => b[1] - a[1]).map((d) => d[0]);
+    const cont = d3.rollup(eventos_f, (v) => v.length, (e) => e.evento, (e) => e.veiculo);
+    const rows = [];
+    for (const evento of tipos) {
+      const m = cont.get(evento) || new Map();
+      for (const r of av) {
+        const qtd = m.get(r.veiculo) || 0;
+        rows.push({evento, veiculo: r.veiculo, motorista: r.motorista, qtd, km: r.km_ev, por_100km: Math.round(qtd / r.km_ev * 100 * 100) / 100});
+      }
+    }
+    return rows;
+  }
+});
+
+dash.calc('sem_id', {
+  title: 'Placas sem condutor identificado',
+  description: 'Veículos cujo registro mais recente na base de eventos está sem motorista identificado, independente do período selecionado.',
+  inputs: ['eventos_u'],
+  fn: (eventos_u) => {
+    const dm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+    const ts = (e) => `${e.data} ${e.hora}`;
+    let baseAte = '';
+    for (const e of eventos_u) if (ts(e) > baseAte) baseAte = ts(e);
+    const rows = [];
+    for (const [veiculo, ev] of d3.group(eventos_u, (e) => e.veiculo)) {
+      const ord = ev.slice().sort((a, b) => ts(a).localeCompare(ts(b)));
+      const ult = ord[ord.length - 1];
+      if (ult.motorista !== 'Sem motorista') continue;
+      const dia = ord.filter((e) => e.data === ult.data);
+      const sem = dia.filter((e) => e.motorista === 'Sem motorista').length;
+      const ident = ord.filter((e) => e.motorista && e.motorista !== 'Sem motorista');
+      const ui = ident.length ? ident[ident.length - 1] : null;
+      rows.push({
+        veiculo,
+        ultimo_evento: `${dm(ult.data)} ${String(ult.hora).slice(0, 5)}`,
+        ultimo_ts: ts(ult),
+        ultimo_tipo: ult.evento,
+        eventos_dia: dia.length,
+        sem_id_dia: sem,
+        pct_sem_id_dia: Math.round(sem / dia.length * 100),
+        ultimo_identificado: ui ? `${ui.motorista} (${dm(ui.data)})` : 'Nenhum na base',
+        base_ate: `${dm(baseAte.slice(0, 10))}/${baseAte.slice(0, 4)} ${baseAte.slice(11, 16)}`
+      });
+    }
+    return rows.sort((a, b) => b.ultimo_ts.localeCompare(a.ultimo_ts) || b.sem_id_dia - a.sem_id_dia);
+  }
+});
+
+
+dash.calc('tipos', {
+  title: 'Eventos por tipo',
+  description: 'Quantidade de eventos e de veículos por tipo de evento no período, sem duplicidade.',
+  inputs: ['eventos_f'],
+  fn: (eventos_f) => d3.rollups(eventos_f, (v) => ({qtd: v.length, veiculos: new Set(v.map((e) => e.veiculo)).size}), (e) => e.evento)
+    .map(([evento, o]) => ({evento, qtd: o.qtd, veiculos: o.veiculos}))
+    .sort((a, b) => b.qtd - a.qtd)
+});
+
+dash.calc('nomes_motoristas', {
+  title: 'Motoristas para a pesquisa',
+  description: 'Todos os motoristas que já tiveram dias atribuídos na base, com a categoria da relação da Encaixe; alimenta o campo de pesquisa.',
+  inputs: ['vd_condutor'],
+  fn: (vd_condutor) => {
+    const fora = new Set(['Sem identificação', 'Sem eventos no dia']);
+    return d3.rollups(vd_condutor.filter((r) => !fora.has(r.condutor)), (v) => ({categoria: v[0].categoria, ultimo: d3.max(v, (r) => r.data)}), (r) => r.condutor)
+      .map(([motorista, o]) => ({motorista, ...o})).sort((a, b) => a.motorista.localeCompare(b.motorista, 'pt-BR'));
+  }
+});
+
+dash.calc('comparacao', {
+  title: 'Comparação dos motoristas selecionados',
+  description: 'Indicadores da pontuação de cada motorista escolhido no campo de pesquisa, no período e na categoria selecionados, e a média de consumo de cada dia.',
+  inputs: ['pontuacao', 'motorista_dia', 'vd_condutor'],
+  fn: (pontuacao, motorista_dia, vd_condutor) => {
+    const lista = String(dash.params().mots || '').split('|').map((s) => s.trim()).filter(Boolean);
+    if (!lista.length) return [];
+    const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const pt = new Map(pontuacao.map((r) => [norm(r.motorista), r]));
+    const cat = new Map(vd_condutor.map((r) => [norm(r.condutor), r.categoria]));
+    const dias = d3.group(motorista_dia, (r) => norm(r.condutor));
+    return lista.map((nome) => {
+      const k = norm(nome), r = pt.get(k);
+      const serie = d3.rollups(dias.get(k) || [], (v) => ({km: d3.sum(v, (x) => x.km), litros: d3.sum(v, (x) => x.litros)}), (x) => x.data)
+        .map(([data, o]) => ({data, km: o.km, litros: o.litros, kml: o.litros > 0 ? o.km / o.litros : null})).sort((a, b) => a.data.localeCompare(b.data));
+      return {motorista: r ? r.motorista : nome, categoria: cat.get(k) || '—', tem_dados: !!r, ...(r || {}), serie};
+    });
+  }
+});
+</script>
+
+<script>
+document.querySelectorAll('[data-sw]').forEach((el) => { el.style.background = NC.CORES[+el.dataset.sw % NC.CORES.length]; });
+
+const ncRow = (id) => { const d = dash.data(id); return d.status === 'ok' && d.data && d.data.length ? d.data[0] : null; };
+const ncSet = (el, txt) => { el.textContent = txt; };
+
+const NC_MESES_LONGO = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+const ncDiaTxt = (d) => { const [a, m, dd] = d.split('-'); return `${dd}/${m}/${a}`; };
+dash.draw('f-mes', (sel) => {
+  const d = dash.data('datas');
+  const meses = d.status === 'ok' && d.data ? Array.from(new Set(d.data.map((r) => r.mes))) : [];
+  sel.replaceChildren(new Option('Todos os meses', ''), ...meses.map((m) => new Option(`${NC_MESES_LONGO[+m.slice(5, 7) - 1]}/${m.slice(0, 4)}`, m)));
+  const atual = dash.params().mes || '';
+  sel.value = meses.includes(atual) ? atual : '';
+  sel.classList.toggle('on', !!sel.value);
+  sel.onchange = () => dash.setParams({mes: sel.value, dia: '', ini: '', fim: ''});
+});
+dash.draw('f-dia', (sel) => {
+  const d = dash.data('datas');
+  const mes = dash.params().mes || '';
+  const dias = d.status === 'ok' && d.data ? d.data.filter((r) => r.data && (!mes || r.mes === mes)).map((r) => r.data) : [];
+  sel.replaceChildren(new Option(mes ? 'Todos os dias do mês' : 'Todos os dias', ''), ...dias.map((x) => new Option(ncDiaTxt(x), x)));
+  const atual = dash.params().dia || '';
+  sel.value = dias.includes(atual) ? atual : '';
+  sel.classList.toggle('on', !!sel.value);
+  sel.onchange = () => dash.setParams({dia: sel.value, ini: '', fim: ''});
+});
+
+const NC_CATS = [['', 'Todas as categorias'], ['Carreta', 'Motorista Carreta'], ['Bitrem/Rodotrem', 'Motorista Bitrem/Rodotrem'], ['Truck', 'Motorista Truck'], ['Julieta', 'Motorista Julieta'], ['PX', 'Motorista PX'], ['Sem identificação', 'Sem condutor identificado']];
+dash.draw('f-cat', (sel) => {
+  sel.replaceChildren(...NC_CATS.map(([v, r]) => new Option(r, v)));
+  const atual = dash.params().cat || '';
+  sel.value = NC_CATS.some(([v]) => v === atual) ? atual : '';
+  sel.classList.toggle('on', !!sel.value);
+  sel.onchange = () => dash.setParams({cat: sel.value});
+});
+dash.draw('f-cat-nota', (el) => {
+  const p = dash.params();
+  ncSet(el, p.cat && p.mes && p.mes < '2026-11' ? 'Categorias só existem a partir de 01/11/2026: escolha novembro ou todos os meses.' : p.cat ? 'Categoria aplicada a todos os indicadores, só com dados a partir de 01/11/2026.' : '');
+});
+dash.draw('at-cons', (el) => { const a = ncRow('atualizacao'); ncSet(el, a ? a.consumo_ate : '—'); });
+dash.draw('at-ev', (el) => { const a = ncRow('atualizacao'); ncSet(el, a ? a.eventos_ate : '—'); });
+dash.draw('obs', (ul) => {
+  const d = dash.data('lacunas');
+  ul.replaceChildren();
+  if (d.status !== 'ok' || !d.data) { const li = document.createElement('li'); li.textContent = '—'; ul.appendChild(li); return; }
+  for (const o of d.data) { const li = document.createElement('li'); li.className = 'nc-obs-' + o.nivel; li.textContent = o.texto; ul.appendChild(li); }
+});
+
+const ncPer = (el) => { const p = ncRow('periodo'); ncSet(el, p ? p.texto : '—'); };
+dash.draw('per-txt', ncPer);
+dash.draw('per-txt2', ncPer);
+dash.draw('cob', (el) => {
+  const p = ncRow('periodo');
+  if (!p) { ncSet(el, '—'); return; }
+  const cons = p.dias_consumo
+    ? `Calculada com ${p.dias_consumo} de ${p.dias_periodo} dia(s) do período que têm relatório de consumo.`
+    : 'Sem relatório de consumo no período selecionado: a média depende dele.';
+  const ev = p.dias_eventos < p.dias_periodo ? ` Eventos de telemetria em ${p.dias_eventos} desses dias.` : '';
+  ncSet(el, cons + ev);
+});
+
+dash.draw('k-kml', (el) => { const k = ncRow('kpis'); ncSet(el, k ? NC.n(NC.f2)(k.kml_frota) : '—'); });
+dash.draw('k-km', (el) => { const k = ncRow('kpis'); ncSet(el, k ? NC.f0(k.km_total) : '—'); });
+dash.draw('k-km-est', (el) => { const k = ncRow('kpis'); ncSet(el, k && k.km_est > 0 ? `dos quais ${NC.f0(k.km_est)} km estimados pelo hodômetro` : ''); });
+dash.draw('k-l', (el) => { const k = ncRow('kpis'); ncSet(el, k ? NC.n(NC.f0)(k.litros_total) : '—'); });
+dash.draw('k-l-s', (el) => { const k = ncRow('kpis'); ncSet(el, k && k.litros_total == null ? 'sem relatório de consumo no período' : ''); });
+dash.draw('k-sm', (el) => { const k = ncRow('kpis'); ncSet(el, k && k.pct_sem_motorista != null ? NC.f0(k.pct_sem_motorista) + '%' : '—'); });
+
+const ncMesesSemPreco = (c) => c.meses_sem_preco.split(',').filter(Boolean).map(NC.mesTxt).join(', ');
+dash.draw('c-km', (el) => { const c = ncRow('custos'); ncSet(el, c && c.custo_km != null ? NC.loc.format('$,.3f')(c.custo_km) : '—'); });
+dash.draw('c-km-s', (el) => {
+  const c = ncRow('custos');
+  if (!c) { ncSet(el, ''); return; }
+  if (!c.meses) ncSet(el, 'sem relatório de consumo no período');
+  else if (c.meses_sem_preco) ncSet(el, `informe o preço do diesel de ${ncMesesSemPreco(c)}`);
+  else ncSet(el, `preço médio do diesel: ${NC.loc.format('$,.3f')(c.preco_medio)}/litro`);
+});
+dash.draw('c-mes', (el) => { const c = ncRow('custos'); ncSet(el, c && c.gasto_mes != null ? NC.rs0(c.gasto_mes) : '—'); });
+dash.draw('c-mes-s', (el) => {
+  const c = ncRow('custos');
+  if (!c) { ncSet(el, ''); return; }
+  if (!c.meses) ncSet(el, 'sem relatório de consumo no período');
+  else if (c.meses_sem_preco) ncSet(el, `informe o preço do diesel de ${ncMesesSemPreco(c)}`);
+  else ncSet(el, `total ${NC.rs0(c.custo_total)} em ${c.meses} ${c.meses > 1 ? 'meses' : 'mês'} com consumo`);
+});
+
+const ncCmpRot = (c, k) => { const v = c[k]; if (!v) return ''; if (c.modo === 'período') { const [a, b] = v.split('|'); return `${ncDiaTxt(a).slice(0, 5)} a ${ncDiaTxt(b).slice(0, 5)}`; } return c.modo === 'dia' ? ncDiaTxt(v) : NC.mesTxt(v); };
+dash.draw('cmp-l', (el) => {
+  const c = ncRow('comparativo');
+  ncSet(el, c && c.valor_rs != null && c.valor_rs < 0 ? 'Gasto a mais com diesel vs. período anterior (R$)' : 'Economia com diesel vs. período anterior (R$)');
+});
+dash.draw('cmp-v', (el) => {
+  const c = ncRow('comparativo');
+  el.style.color = '';
+  if (!c || c.valor_rs == null) { ncSet(el, '—'); return; }
+  el.style.color = c.valor_rs >= 0 ? NC.OK : NC.CRITICO;
+  ncSet(el, (c.valor_rs >= 0 ? '+ ' : '− ') + NC.rs0(Math.abs(c.valor_rs)));
+});
+dash.draw('cmp-s', (el) => {
+  const c = ncRow('comparativo');
+  if (!c) { ncSet(el, ''); return; }
+  if (c.situacao === 'sem consumo no período') { ncSet(el, 'sem relatório de consumo no período'); return; }
+  if (c.situacao === 'sem período anterior') { ncSet(el, `sem ${c.modo === 'dia' ? 'dia' : c.modo === 'período' ? 'período anterior de mesmo tamanho' : 'mês'} anterior com consumo na base para comparar${dash.params().cat ? ' (categorias só a partir de nov/26)' : ''}`); return; }
+  const at = ncCmpRot(c, 'atual'), an = ncCmpRot(c, 'anterior');
+  if (c.situacao === 'sem preço') { ncSet(el, `informe o preço do diesel de ${NC.mesTxt(c.modo === 'mês' ? c.atual : c.modo === 'período' ? c.atual.slice(11, 18) : c.atual.slice(0, 7))}`); return; }
+  const sinal = c.var_pct > 0 ? '+' : '';
+  const lit = Math.abs(c.litros_dif);
+  let t = `Média ${NC.f2(c.kml_atual)} km/l em ${at} vs. ${NC.f2(c.kml_anterior)} km/l em ${an} (${sinal}${NC.f1(c.var_pct)}%): ${NC.f0(lit)} litros ${c.litros_dif >= 0 ? 'a menos' : 'a mais'} para rodar os mesmos km, a ${NC.rs2(c.preco_l)}/litro.`;
+  if (c.projecao_mes != null) t += ` Com ${c.dias} de ${c.dias_mes} dias; no ritmo atual, ${c.projecao_mes >= 0 ? 'economia' : 'gasto a mais'} de ${NC.rs0(Math.abs(c.projecao_mes))} no mês.`;
+  if (c.auto) t += ' Sem mês escolhido, compara o último mês da base com o anterior.';
+  ncSet(el, t);
+});
+
+const ncAv = () => { const b = dash.data('base'); return b.status === 'ok' ? b.data.filter((r) => r.avaliado && r.km > 0) : null; };
+const ncAvCons = () => { const r = ncAv(); return r ? r.filter((x) => x.cons_valido && x.kml != null) : null; };
+const ncBW = (melhor) => (el) => {
+  const rows = ncAvCons();
+  if (!rows || !rows.length) { ncSet(el, '— (sem relatório de consumo)'); return; }
+  const s = rows.slice().sort((a, b) => melhor ? b.kml - a.kml : a.kml - b.kml)[0];
+  ncSet(el, `${s.veiculo} (${s.motorista}), ${NC.f2(s.kml)} km/l`);
+};
+dash.draw('best-veic', ncBW(true));
+dash.draw('worst-veic', ncBW(false));
+
+function ncTip(box) {
+  const t = document.createElement('div'); t.className = 'nc-tip'; t.hidden = true; box.appendChild(t);
+  return {
+    show(ev, lines) {
+      t.replaceChildren(...lines.map((s, i) => { const d = document.createElement('div'); d.textContent = s; if (i === 0) d.style.fontWeight = '600'; return d; }));
+      t.hidden = false;
+      const bb = box.getBoundingClientRect();
+      let x = ev.clientX - bb.left + 12, y = ev.clientY - bb.top + 12;
+      if (x + t.offsetWidth > bb.width) x = Math.max(0, ev.clientX - bb.left - t.offsetWidth - 12);
+      t.style.left = x + 'px'; t.style.top = y + 'px';
+    },
+    hide() { t.hidden = true; }
+  };
+}
+
+function ncBars(el, rows, opt) {
+  el.replaceChildren();
+  const b = dash.data(opt.fonte || 'base');
+  if (b.status === 'error') { el.textContent = 'Falha ao carregar'; return; }
+  if (!rows) { el.textContent = '—'; return; }
+  if (!rows.length) { el.textContent = opt.vazio || 'Nenhum veículo neste critério.'; return; }
+  const W = el.clientWidth || 360, rowH = 28, labW = Math.min(230, W * 0.5), right = opt.right || 72;
+  const H = rows.length * rowH + 6;
+  const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', opt.aria);
+  const vals = rows.map(opt.valor);
+  const lo = Math.min(0, d3.min(vals)), hi = Math.max(0, d3.max(vals)) || 1;
+  const x = d3.scaleLinear().domain([lo, hi]).range([labW, W - right]);
+  const tip = ncTip(el);
+  if (opt.ref != null && opt.ref > lo && opt.ref < hi) {
+    svg.append('line').attr('x1', x(opt.ref)).attr('x2', x(opt.ref)).attr('y1', 0).attr('y2', H).style('stroke', '#3A5675').style('stroke-dasharray', '4 4');
+  }
+  const g = svg.selectAll('g.r').data(rows).join('g').attr('class', 'r').attr('transform', (r, i) => `translate(0,${i * rowH})`);
+  g.append('text').attr('class', 'nc-lbl').attr('x', 0).attr('y', rowH / 2 + 4)
+    .text((r, i) => (opt.rot ? opt.rot(r, i) : `${i + 1}. ${r.veiculo} · ${r.motorista}`))
+    .each(function () { let s = this.textContent; while (this.getComputedTextLength() > labW - 8 && s.length > 4) { s = s.slice(0, -2); this.textContent = s + '…'; } });
+  g.append('rect').attr('y', 6).attr('height', rowH - 12).attr('rx', 3)
+    .attr('x', (r) => x(Math.min(0, opt.valor(r)))).attr('width', (r) => Math.max(1, Math.abs(x(opt.valor(r)) - x(0))))
+    .style('fill', (r) => opt.cor ? opt.cor(r) : NC.UNICA)
+    .on('pointermove', (ev, r) => tip.show(ev, opt.tip(r))).on('pointerleave', () => tip.hide());
+  g.append('text').attr('class', 'nc-val').attr('x', (r) => Math.max(x(opt.valor(r)), x(0)) + 6).attr('y', rowH / 2 + 4).text((r) => opt.fmt(opt.valor(r), r))
+    .each(function () { const bb = this.getBBox(); if (bb.x + bb.width > W) this.setAttribute('x', W - bb.width); });
+}
+const ncTipBase = (r) => [`${r.veiculo} · ${r.motorista}`, `${r.grupo_modelo} · ${NC.f0(r.km)} km`];
+const ncTipEv = (r) => [`${r.veiculo} · ${r.motorista}`, `${r.grupo_modelo} · ${NC.f0(r.km_ev)} km com telemetria`];
+const SEM_CONSUMO = 'Sem relatório de consumo no período selecionado.';
+
+const ncMedia = (melhor) => (el) => {
+  const rows = ncAvCons();
+  const desvio = NC.modoMedia === 'desvio';
+  const base = desvio && rows ? rows.filter((r) => r.desvio_kml_pct != null) : rows;
+  const v = desvio ? (r) => r.desvio_kml_pct : (r) => r.kml;
+  const sel = base ? base.slice().sort((a, b) => melhor ? v(b) - v(a) : v(a) - v(b)).slice(0, 10) : null;
+  ncBars(el, sel, {
+    aria: `${melhor ? 'Melhores' : 'Piores'} médias de consumo por veículo`, vazio: SEM_CONSUMO,
+    valor: v,
+    fmt: desvio ? (n) => (n > 0 ? '+' : '') + NC.f1(n) + '%' : (n) => NC.f2(n),
+    cor: () => melhor ? NC.UNICA : '#0A2A4E',
+    tip: (r) => [...ncTipBase(r), `Média: ${NC.f2(r.kml)} km/l`, `Média do modelo: ${NC.n(NC.f2)(r.kml_grupo)} km/l (${r.desvio_kml_pct == null ? '—' : (r.desvio_kml_pct > 0 ? '+' : '') + NC.f1(r.desvio_kml_pct) + '%'})`]
+  });
+};
+dash.draw('r-media-top', ncMedia(true));
+dash.draw('r-media-bot', ncMedia(false));
+
+const ncVerde = (mais) => (el) => {
+  const all = ncAv();
+  const rows = all ? all.filter((r) => r.verde_total_pct != null) : null;
+  const sel = rows ? rows.slice().sort((a, b) => mais ? b.verde_total_pct - a.verde_total_pct : a.verde_total_pct - b.verde_total_pct).slice(0, 10) : null;
+  ncBars(el, sel, {
+    aria: `Veículos que ${mais ? 'mais' : 'menos'} aproveitaram a faixa verde`, vazio: SEM_CONSUMO,
+    valor: (r) => r.verde_total_pct, fmt: (n) => NC.f0(n) + '%',
+    cor: () => mais ? NC.UNICA : '#0A2A4E',
+    tip: (r) => [...ncTipBase(r), `Faixa verde + verde econômica: ${NC.f1(r.verde_total_pct)}%`, `Média: ${NC.n(NC.f2)(r.kml)} km/l`]
+  });
+};
+dash.draw('r-verde-top', ncVerde(true));
+dash.draw('r-verde-bot', ncVerde(false));
+
+const ncAvEv = () => { const b = dash.data('base'); return b.status === 'ok' ? b.data.filter((r) => r.avaliado_ev && r.km_ev > 0) : null; };
+const SEM_EVENTOS = 'Sem eventos de telemetria no período selecionado.';
+const ncParado = (mais) => (el) => {
+  const rows = ncAvEv();
+  const sel = rows ? rows.slice().sort((a, b) => mais ? b.parado_h - a.parado_h : a.parado_h - b.parado_h || b.km - a.km).slice(0, 10) : null;
+  ncBars(el, sel, {
+    aria: `Veículos que ${mais ? 'mais' : 'menos'} ficaram com motor parado ligado`, vazio: SEM_EVENTOS,
+    valor: (r) => r.parado_h, fmt: (n) => NC.f1(n) + ' h',
+    cor: () => mais ? '#0A2A4E' : NC.UNICA,
+    tip: (r) => [...ncTipEv(r), `Motor parado ligado: ${NC.f2(r.parado_h)} h (${NC.f0(r.parado_h * 60)} min)`]
+  });
+};
+dash.draw('r-parado-top', ncParado(true));
+dash.draw('r-parado-bot', ncParado(false));
+
+const ncEvTipos = () => {
+  const d = dash.data('rank_eventos');
+  if (d.status !== 'ok') return null;
+  const tot = d3.rollups(d.data, (v) => d3.sum(v, (r) => r.qtd), (r) => r.evento).sort((a, b) => b[1] - a[1]);
+  return tot.map(([evento, qtd]) => ({evento, qtd}));
+};
+const ncEvAtual = () => {
+  const tipos = ncEvTipos();
+  if (!tipos || !tipos.length) return null;
+  if (!tipos.some((t) => t.evento === NC.evSel)) NC.evSel = tipos[0].evento;
+  return NC.evSel;
+};
+dash.draw('ev-pills', (box) => {
+  const tipos = ncEvTipos();
+  box.replaceChildren();
+  if (!tipos) { box.textContent = '—'; return; }
+  const atual = ncEvAtual();
+  for (const t of tipos) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = `${t.evento} (${NC.f0(t.qtd)})`;
+    b.className = t.evento === atual ? 'on' : '';
+    b.addEventListener('click', () => { NC.evSel = t.evento; dash.draw('ev-pills'); dash.draw('r-ev-top'); dash.draw('r-ev-bot'); });
+    box.appendChild(b);
+  }
+});
+const ncEvRank = (melhores) => (el) => {
+  const d = dash.data('rank_eventos');
+  const atual = ncEvAtual();
+  const rows = d.status === 'ok' && atual ? d.data.filter((r) => r.evento === atual)
+    .sort((a, b) => melhores ? a.por_100km - b.por_100km || b.km - a.km : b.por_100km - a.por_100km || b.qtd - a.qtd).slice(0, 10) : (d.status === 'ok' ? [] : null);
+  ncBars(el, rows, {
+    fonte: 'rank_eventos', right: 120,
+    aria: `${melhores ? 'Melhores' : 'Piores'} veículos em ${atual || 'eventos'} a cada 100 km`, vazio: SEM_EVENTOS,
+    valor: (r) => r.por_100km, fmt: (n, r) => `${NC.f2(n)} (${NC.f0(r.qtd)})`,
+    cor: () => melhores ? NC.UNICA : '#0A2A4E',
+    tip: (r) => [`${r.veiculo} · ${r.motorista}`, `${r.evento}: ${NC.f0(r.qtd)} eventos`, `${NC.f2(r.por_100km)} a cada 100 km · ${NC.f0(r.km)} km`]
+  });
+};
+dash.draw('r-ev-top', ncEvRank(true));
+dash.draw('r-ev-bot', ncEvRank(false));
+
+const NC_KM_MOT = 300;
+dash.draw('mot-sub', (el) => {
+  const c = ncRow('cobertura_motorista');
+  if (!c || !c.km_diario) { ncSet(el, 'A média por motorista precisa de consumo diário no período (hoje: 01 a 20/10 e 01 a 13/11).'); return; }
+  ncSet(el, `Cada dia com consumo diário é atribuído ao condutor identificado nos eventos daquele veículo e dia. ${c.pct_identificado}% dos km com consumo diário do período (${NC.f0(c.km_identificado)} de ${NC.f0(c.km_diario)} km) têm condutor identificado; ${NC.f0(c.km_sem_id)} km ficaram sem identificação e ${NC.f0(c.km_sem_eventos)} km sem eventos no dia. Entram motoristas com pelo menos ${NC_KM_MOT} km.`);
+});
+const ncMot = (melhor) => (el) => {
+  const d = dash.data('motoristas');
+  const desvio = NC.modoMot === 'desvio';
+  const v = desvio ? (r) => r.desvio_kml_pct : (r) => r.kml;
+  const rows = d.status === 'ok' ? d.data.filter((r) => r.km >= NC_KM_MOT && v(r) != null).sort((a, b) => (melhor ? v(b) - v(a) : v(a) - v(b))).slice(0, 10) : null;
+  ncBars(el, rows, {
+    fonte: 'motoristas', aria: `${melhor ? 'Melhores' : 'Piores'} médias de consumo por motorista`,
+    vazio: 'Sem consumo diário com condutor identificado no período.',
+    rot: (r, i) => `${i + 1}. ${r.motorista}`,
+    valor: v, fmt: desvio ? (n) => (n > 0 ? '+' : '') + NC.f1(n) + '%' : (n) => NC.f2(n),
+    cor: () => (melhor ? NC.UNICA : '#0A2A4E'),
+    tip: (r) => [r.motorista, `Média: ${NC.f2(r.kml)} km/l · desvio vs. modelo ${r.desvio_kml_pct == null ? '—' : (r.desvio_kml_pct > 0 ? '+' : '') + NC.f1(r.desvio_kml_pct) + '%'}`,
+      `${NC.f0(r.km)} km · ${NC.f0(r.litros)} litros em ${r.dias} dia(s)`, `Veículos: ${r.veiculos}`]
+  });
+};
+dash.draw('r-mot-top', ncMot(true));
+dash.draw('r-mot-bot', ncMot(false));
+
+const NC_PT = {consumo: 'Consumo vs. modelo', verde: 'Faixa verde', limite: 'Tempo acima do limite', alerta: 'Acima de 100 km/h', pico: 'Pico de velocidade', banguela: 'Banguela', parado: 'Motor parado ligado', brusca: 'Condução brusca'};
+const NC_PT_CORES = ['#0A2A4E', '#24A6F9', '#0F6FB8', '#8FD0FC', '#3A5675', '#5CC6FF', '#B9D3EA', '#1C4E80'];
+const ncPtRows = () => { const d = dash.data('pontuacao'); return d.status === 'ok' ? d.data.filter((r) => r.pontuacao != null) : null; };
+dash.draw('pt-sub', (el) => {
+  const r = ncPtRows();
+  if (!r) { ncSet(el, '—'); return; }
+  ncSet(el, r.length
+    ? `${r.length} motoristas pontuados: só entram quem tem pelo menos 500 km e 3 dias atribuídos no período. Cada critério dá pontos pela posição do motorista em relação aos demais; a soma vai de 0 a 100.${r.some((x) => x.criterios === 'sem velocidade') ? ' * Sem dados de velocidade: o veículo ainda não registrava excesso de velocidade nos dias dele, e a nota usa só os demais critérios.' : ''}`
+    : 'Nenhum motorista com pelo menos 500 km e 3 dias atribuídos no período. A pontuação precisa de consumo diário e de eventos com condutor identificado.');
+});
+dash.draw('pt-top-nome', (el) => { const r = ncPtRows(); ncSet(el, r && r.length ? r[0].motorista : '—'); });
+dash.draw('pt-top-info', (el) => { const r = ncPtRows(); ncSet(el, r && r.length ? `${r[0].pontuacao} pontos · ${NC.f2(r[0].kml)} km/l (${(r[0].desvio_kml_pct > 0 ? '+' : '') + NC.f1(r[0].desvio_kml_pct)}% vs. modelo) · ${NC.f0(r[0].km)} km` : ''); });
+dash.draw('pt-n-dest', (el) => { const r = ncPtRows(); ncSet(el, r ? NC.f0(r.filter((x) => x.classe === 'Destaque').length) : '—'); });
+dash.draw('pt-n-crit', (el) => { const r = ncPtRows(); ncSet(el, r ? NC.f0(r.filter((x) => x.classe === 'Crítico').length) : '—'); });
+const ncPt = (melhores) => (el) => {
+  el.replaceChildren();
+  const all = ncPtRows();
+  if (!all) { el.textContent = '—'; return; }
+  const rows = (melhores ? all.slice(0, 10) : all.slice().reverse().slice(0, 10));
+  if (!rows.length) { el.textContent = 'Nenhum motorista pontuado no período.'; return; }
+  const W = el.clientWidth || 360, rowH = 28, labW = Math.min(220, W * 0.5), right = 40;
+  const H = rows.length * rowH + 6;
+  const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', `${melhores ? 'Melhores' : 'Menores'} pontuações de condutores, por critério`);
+  const x = d3.scaleLinear().domain([0, 100]).range([labW, W - right]);
+  const tip = ncTip(el);
+  const g = svg.selectAll('g.r').data(rows).join('g').attr('class', 'r').attr('transform', (r, i) => `translate(0,${i * rowH})`);
+  g.append('text').attr('class', 'nc-lbl').attr('x', 0).attr('y', rowH / 2 + 4).text((r) => `${r.posicao}. ${r.motorista}`)
+    .each(function () { let s = this.textContent; while (this.getComputedTextLength() > labW - 8 && s.length > 4) { s = s.slice(0, -2); this.textContent = s + '…'; } });
+  g.each(function (r) {
+    let acc = 0;
+    Object.keys(NC_PT).forEach((k, i) => {
+      const v = r['pts_' + k] || 0;
+      d3.select(this).append('rect').attr('x', x(acc)).attr('y', 6).attr('height', rowH - 12).attr('rx', 2)
+        .attr('width', Math.max(0, x(acc + v) - x(acc))).style('fill', NC_PT_CORES[i])
+        .on('pointermove', (ev) => tip.show(ev, [r.motorista, `${NC_PT[k]}: ${NC.f1(v)} pts`, `Total: ${r.pontuacao} pts · ${r.classe}`]))
+        .on('pointerleave', () => tip.hide());
+      acc += v;
+    });
+    d3.select(this).append('text').attr('class', 'nc-val').attr('x', x(r.pontuacao) + 6).attr('y', rowH / 2 + 4).text(r.pontuacao);
+  });
+};
+dash.draw('pt-top', ncPt(true));
+dash.draw('pt-bot', ncPt(false));
+dash.draw('t-pontuacao', (tb) => {
+  const d = dash.data('pontuacao');
+  tb.replaceChildren();
+  if (d.status !== 'ok') return;
+  const cor = {Destaque: '', Bom: '', 'Atenção': 'nc-warn', 'Crítico': 'nc-bad'};
+  for (const r of d.data) {
+    const tr = document.createElement('tr'); tr.dataset.key = r.motorista;
+    if (r.pontuacao == null) tr.className = 'nc-dim';
+    const cels = [
+      [r.posicao ?? '–'], [r.criterios === 'sem velocidade' ? `${r.motorista} *` : r.motorista, 'l'], [r.pontuacao ?? '–', r.pontuacao != null ? 'nc-ind' : ''], [r.classe, 'l ' + (cor[r.classe] || '')],
+      [NC.f0(r.km)], [NC.n(NC.f2)(r.kml)], [r.desvio_kml_pct == null ? '—' : (r.desvio_kml_pct > 0 ? '+' : '') + NC.f1(r.desvio_kml_pct)],
+      [NC.n(NC.f0)(r.verde_pct)], [NC.n(NC.f1)(r.min_acima_100km)], [NC.n(NC.f2)(r.ev100_100km)], [r.pico_kmh == null ? '—' : r.pico_kmh || '–'],
+      [NC.f2(r.banguela_100km)], [NC.f2(r.parado_h_100km)], [NC.f2(r.brusca_100km)]
+    ];
+    for (const [v, c] of cels) { const td = document.createElement('td'); td.textContent = v; if (c && c.trim()) td.className = c.trim(); tr.appendChild(td); }
+    tb.appendChild(tr);
+  }
+});
+
+dash.draw('r-pico', (el) => {
+  const b = dash.data('base');
+  const rows = b.status === 'ok' ? b.data.filter((r) => r.vel_max != null).sort((a, c) => c.vel_max - a.vel_max).slice(0, 15) : null;
+  ncBars(el, rows, {
+    aria: 'Ranking dos 15 maiores picos de velocidade por veículo', right: 80, vazio: SEM_EVENTOS,
+    valor: (r) => r.vel_max, fmt: (n) => NC.f0(n) + ' km/h', ref: NC.LIMITE_CRITICO,
+    cor: (r) => r.vel_max >= 120 ? NC.CRITICO : r.vel_max > NC.LIMITE_CRITICO ? NC.ATENCAO : NC.UNICA,
+    tip: (r) => [`${r.veiculo} · ${r.motorista}`, `Pico: ${r.vel_max} km/h em ${r.pico_quando}`, `${NC.f0(r.ev_100)} eventos acima de ${NC.LIMITE_CRITICO} km/h`]
+  });
+});
+
+dash.draw('semid-sub', (el) => {
+  const s = dash.data('sem_id');
+  if (s.status !== 'ok') { ncSet(el, '—'); return; }
+  if (!s.data.length) { ncSet(el, 'Todas as placas estão com condutor identificado no último registro de cada uma.'); return; }
+  ncSet(el, `${s.data.length} placa(s) cujo último registro está sem condutor identificado. Base de eventos até ${s.data[0].base_ate}; não muda com a seleção de período.`);
+});
+dash.draw('t-semid', (tb) => {
+  const s = dash.data('sem_id');
+  tb.replaceChildren();
+  if (s.status !== 'ok') return;
+  for (const r of s.data) {
+    const tr = document.createElement('tr'); tr.dataset.key = r.veiculo;
+    const cels = [[r.veiculo, 'l'], [r.ultimo_evento, 'l']];
+    for (const [t, c] of cels) { const td = document.createElement('td'); td.textContent = t; if (c) td.className = c; tr.appendChild(td); }
+    tb.appendChild(tr);
+  }
+});
+
+dash.draw('t-alerta', (tb) => {
+  const b = dash.data('base');
+  tb.replaceChildren();
+  if (b.status !== 'ok') return;
+  const rows = b.data.filter((r) => r.ev_100 > 0).sort((a, c) => a.pos_100 - c.pos_100);
+  for (const r of rows) {
+    const tr = document.createElement('tr'); tr.dataset.key = r.veiculo;
+    const cels = [
+      [r.pos_100], [r.veiculo, 'l'], [r.motorista, 'l'], [NC.f0(r.ev_100), r.pos_100 <= 3 ? 'nc-bad' : ''],
+      [NC.f1(r.min_100)], [r.vel_max, r.vel_max >= 120 ? 'nc-bad' : 'nc-warn'], [r.pico_quando, 'l'], [NC.f0(r.km)]
+    ];
+    for (const [t, c] of cels) { const td = document.createElement('td'); td.textContent = t; if (c) td.className = c; tr.appendChild(td); }
+    tb.appendChild(tr);
+  }
+});
+
+const ncEvolMesAlvo = () => {
+  const m = dash.data('evol_mes');
+  if (m.status !== 'ok' || !m.data.length) return null;
+  const sel = dash.params().mes || '';
+  if (sel && m.data.some((r) => r.mes === sel)) return sel;
+  const comDado = m.data.filter((r) => r.kml != null);
+  return (comDado.length ? comDado[comDado.length - 1] : m.data[m.data.length - 1]).mes;
+};
+dash.draw('evol-sub', (el) => {
+  if (NC.modoEvol === 'mes') { ncSet(el, 'Média de cada mês: total de km dividido pelo total de litros do relatório de consumo (diário ou consolidado do mês). Meses sem esse relatório aparecem sem ponto.'); return; }
+  const alvo = ncEvolMesAlvo();
+  ncSet(el, alvo ? `Média de cada dia de ${NC_MESES_LONGO[+alvo.slice(5, 7) - 1]}/${alvo.slice(0, 4)}, com a média do mês tracejada. Escolha outro mês no seletor de período. Dias sem relatório diário de consumo aparecem sem ponto.` : '—');
+});
+dash.draw('evol', (el) => {
+  el.replaceChildren();
+  const porMes = NC.modoEvol === 'mes';
+  const src = dash.data(porMes ? 'evol_mes' : 'evol_dia');
+  if (src.status === 'error') { el.textContent = 'Falha ao carregar'; return; }
+  if (src.status !== 'ok') { el.textContent = '—'; return; }
+  let pts;
+  if (porMes) {
+    pts = src.data.map((r) => ({key: r.mes, rot: NC.mesTxt(r.mes), kml: r.kml, km: r.km, litros: r.litros, extra: r.base === 'relatórios diários' ? `${r.dias_consumo} dia(s) com relatório diário` : r.base}));
+  } else {
+    const alvo = ncEvolMesAlvo();
+    if (!alvo) { el.textContent = '—'; return; }
+    const [a, m] = alvo.split('-').map(Number);
+    const nd = new Date(Date.UTC(a, m, 0)).getUTCDate();
+    const porDia = new Map(src.data.filter((r) => r.mes === alvo).map((r) => [r.data, r]));
+    pts = d3.range(1, nd + 1).map((d) => {
+      const data = `${alvo}-${String(d).padStart(2, '0')}`; const r = porDia.get(data);
+      return {key: data, rot: String(d), kml: r ? r.kml : null, km: r ? r.km : 0, litros: r ? r.litros : 0, extra: ncDiaTxt(data)};
+    });
+  }
+  const comDado = pts.filter((p) => p.kml != null);
+  let refMes = null;
+  if (!porMes) {
+    const mm = dash.data('evol_mes');
+    const r = mm.status === 'ok' ? mm.data.find((x) => x.mes === ncEvolMesAlvo()) : null;
+    if (r && r.kml != null) refMes = r.kml;
+  }
+  const W = el.clientWidth || 600, H = 300, m = {t: 28, r: 24, b: 34, l: 44};
+  const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img')
+    .attr('aria-label', porMes ? 'Evolução mensal da média de consumo da frota em km por litro' : 'Média de consumo da frota em km por litro em cada dia do mês');
+  const x = d3.scalePoint().domain(pts.map((p) => p.key)).range([m.l + 12, W - m.r]).padding(porMes ? 0.5 : 0.2);
+  const vals = comDado.map((p) => p.kml).concat(refMes != null ? [refMes] : []);
+  const ext = vals.length ? d3.extent(vals) : [1.5, 2.5];
+  const y = d3.scaleLinear().domain([Math.max(0, ext[0] - 0.3), ext[1] + 0.3]).nice().range([H - m.b, m.t]);
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - m.l - m.r)).tickPadding(8).tickFormat((v) => NC.f1(v)))
+    .call((g) => g.selectAll('.tick line').style('stroke', NC.GRADE));
+  const passo = porMes ? 1 : Math.max(1, Math.ceil(pts.length / Math.max(4, Math.floor((W - m.l) / 36))));
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickSize(0).tickPadding(10).tickFormat((k, i) => (i % passo === 0 ? pts[i].rot : '')));
+  if (refMes != null) {
+    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(refMes)).attr('y2', y(refMes)).style('stroke', '#0A2A4E').style('stroke-width', 1.5).style('stroke-dasharray', '6 4');
+    svg.append('text').attr('class', 'nc-val').attr('x', W - m.r).attr('y', y(refMes) - 8).attr('text-anchor', 'end').text(`Média do mês: ${NC.f2(refMes)} km/l`);
+  }
+  if (!comDado.length) {
+    svg.append('text').attr('class', 'nc-lbl').attr('x', W / 2).attr('y', refMes != null && y(refMes) < (H - m.b + m.t) / 2 + 20 ? H - m.b - 16 : (H - m.b + m.t) / 2).attr('text-anchor', 'middle')
+      .text(refMes != null ? 'Este mês só tem o consolidado mensal; não há média por dia.' : 'Sem relatório de consumo neste período.');
+    return;
+  }
+  const linha = d3.line().defined((p) => p.kml != null).x((p) => x(p.key)).y((p) => y(p.kml));
+  svg.append('path').datum(pts).attr('d', linha).style('fill', 'none').style('stroke', NC.UNICA).style('stroke-width', 2.5);
+  const tip = ncTip(el);
+  const sel = dash.params().mes || '';
+  svg.selectAll('circle').data(comDado).join('circle').attr('cx', (p) => x(p.key)).attr('cy', (p) => y(p.kml))
+    .attr('r', (p) => (porMes && p.key === sel ? 7 : 5)).style('fill', (p) => (porMes && p.key === sel ? '#0A2A4E' : NC.UNICA)).style('stroke', '#FFFFFF').style('stroke-width', 2)
+    .on('pointermove', (ev, p) => tip.show(ev, [porMes ? NC.mesTxt(p.key) : p.extra, `Média: ${NC.f2(p.kml)} km/l`, `${NC.f0(p.km)} km · ${NC.f0(p.litros)} litros`, ...(porMes ? [p.extra] : [])]))
+    .on('pointerleave', () => tip.hide());
+  const destaque = porMes || comDado.length <= 8 ? comDado : (() => {
+    const s = new Set([comDado[comDado.length - 1].key, d3.greatest(comDado, (p) => p.kml).key, d3.least(comDado, (p) => p.kml).key]);
+    return comDado.filter((p) => s.has(p.key));
+  })();
+  svg.selectAll('text.ev').data(destaque).join('text').attr('class', 'ev nc-val').attr('text-anchor', 'middle')
+    .attr('x', (p) => x(p.key)).attr('y', (p) => y(p.kml) - 12).text((p) => NC.f2(p.kml));
+});
+
+dash.draw('rank', (el) => {
+  const b = dash.data('base');
+  el.replaceChildren();
+  if (b.status === 'error') { el.textContent = 'Falha ao carregar'; return; }
+  if (b.status !== 'ok' || !b.data.length) { el.textContent = '—'; return; }
+  const rows = b.data.filter((r) => r.avaliado).slice(0, 15);
+  if (!rows.length) { el.textContent = 'Nenhum veículo com pelo menos 50 km no período.'; return; }
+  if (!rows.some((r) => r.km_ev > 0)) { el.textContent = 'Sem eventos de telemetria no período: o índice depende deles.'; return; }
+  const W = el.clientWidth || 600, rowH = 28, labW = Math.min(240, W * 0.42), right = 40;
+  const H = rows.length * rowH + 24;
+  const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img')
+    .attr('aria-label', 'Ranking dos 15 veículos com maior índice de não conformidade, por critério');
+  const x = d3.scaleLinear().domain([0, Math.max(1, d3.max(rows, (r) => r.indice))]).range([labW, W - right]);
+  const tip = ncTip(el);
+  const g = svg.selectAll('g.r').data(rows).join('g').attr('transform', (r, i) => `translate(0,${i * rowH})`);
+  g.append('text').attr('class', 'nc-lbl').attr('x', 0).attr('y', rowH / 2 + 4)
+    .text((r) => `${r.posicao}. ${r.veiculo} · ${r.motorista}`)
+    .each(function () { let s = this.textContent; while (this.getComputedTextLength() > labW - 8 && s.length > 4) { s = s.slice(0, -2); this.textContent = s + '…'; } });
+  g.each(function (r) {
+    let acc = 0;
+    NC.CRIT.forEach((k, i) => {
+      const v = r['pts_' + k] || 0;
+      d3.select(this).append('rect').attr('x', x(acc)).attr('y', 5).attr('height', rowH - 10)
+        .attr('width', Math.max(0, x(acc + v) - x(acc))).attr('rx', 3).style('fill', NC.CORES[i % NC.CORES.length])
+        .on('pointermove', (ev) => tip.show(ev, [`${r.veiculo} · ${r.motorista}`, `${NC.NOMES[k]}: ${NC.f1(v)} pts`, `Índice total: ${r.indice}`]))
+        .on('pointerleave', () => tip.hide());
+      acc += v;
+    });
+    d3.select(this).append('text').attr('class', 'nc-val').attr('x', x(r.indice) + 6).attr('y', rowH / 2 + 4).text(r.indice);
+  });
+});
+
+dash.draw('scatter', (el) => {
+  const b = dash.data('base');
+  el.replaceChildren();
+  if (b.status === 'error') { el.textContent = 'Falha ao carregar'; return; }
+  if (b.status !== 'ok' || !b.data.length) { el.textContent = '—'; return; }
+  const rows = b.data.filter((r) => r.avaliado && r.desvio_kml_pct != null);
+  if (!rows.length) { el.textContent = SEM_CONSUMO; return; }
+  const W = el.clientWidth || 400, H = 330, m = {t: 30, r: 16, b: 44, l: 48};
+  const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img')
+    .attr('aria-label', 'Dispersão: minutos acima do limite por 100 km contra desvio do km/l em relação ao modelo');
+  const x = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.min_acima_100km) * 1.12 || 1]).nice().range([m.l, W - m.r]);
+  const ext = d3.extent(rows, (r) => r.desvio_kml_pct);
+  const y = d3.scaleLinear().domain([Math.min(-5, ext[0]), Math.max(5, ext[1])]).nice().range([H - m.b, m.t]);
+  const rr = d3.scaleSqrt().domain([0, d3.max(rows, (r) => r.km)]).range([3, 16]);
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(W / 90))).tickSize(0).tickPadding(8).tickFormat(NC.f0));
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - m.l - m.r)).tickPadding(8).tickFormat((v) => NC.f0(v) + '%'))
+    .call((g) => g.selectAll('.tick line').style('stroke', NC.GRADE));
+  svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(0)).attr('y2', y(0)).style('stroke', '#3A5675').style('stroke-dasharray', '4 4');
+  svg.append('text').attr('x', W - m.r).attr('y', H - 6).attr('text-anchor', 'end').text('min acima do limite a cada 100 km');
+  svg.append('text').attr('x', 0).attr('y', 12).text('desvio do km/l vs. modelo (%)');
+  const tip = ncTip(el);
+  svg.selectAll('circle').data(rows).join('circle').attr('cx', (r) => x(r.min_acima_100km)).attr('cy', (r) => y(r.desvio_kml_pct)).attr('r', (r) => rr(r.km))
+    .style('fill', (r) => r.posicao <= 5 ? NC.CRITICO : NC.UNICA).style('fill-opacity', 0.75).style('stroke', '#FFFFFF').style('stroke-width', 1)
+    .on('pointermove', (ev, r) => tip.show(ev, [`${r.veiculo} · ${r.motorista}`, `${NC.f1(r.min_acima_100km)} min acima/100 km`, `Km/l ${NC.f2(r.kml)} (${NC.f1(r.desvio_kml_pct)}% vs modelo)`, `${NC.f0(r.km)} km · índice ${r.indice}`]))
+    .on('pointerleave', () => tip.hide());
+  svg.selectAll('text.pt').data(rows.filter((r) => r.posicao <= 5)).join('text').attr('class', 'pt nc-lbl')
+    .attr('x', (r) => x(r.min_acima_100km) + rr(r.km) + 3).attr('y', (r) => y(r.desvio_kml_pct) + 4).text((r) => r.veiculo)
+    .each(function (r) {
+      if (this.getBBox().x + this.getBBox().width > W - 2) d3.select(this).attr('text-anchor', 'end').attr('x', x(r.min_acima_100km) - rr(r.km) - 3);
+    });
+  const postos = [];
+  svg.selectAll('text.pt').each(function () {
+    let bb = this.getBBox(), tent = 0;
+    const bate = (q) => postos.some((p) => q.x < p.x + p.width && p.x < q.x + q.width && q.y < p.y + p.height && p.y < q.y + q.height);
+    while (bate(bb) && tent < 4) { this.setAttribute('y', +this.getAttribute('y') + 14); bb = this.getBBox(); tent++; }
+    if (bate(bb) || bb.y + bb.height > H - m.b) this.setAttribute('visibility', 'hidden'); else postos.push(bb);
+  });
+});
+
+dash.draw('tipos', (el) => {
+  const t = dash.data('tipos');
+  el.replaceChildren();
+  if (t.status === 'error') { el.textContent = 'Falha ao carregar'; return; }
+  if (t.status !== 'ok' || !t.data || !t.data.length) { el.textContent = '—'; return; }
+  const rows = t.data, W = el.clientWidth || 400, rowH = 28, labW = Math.min(210, W * 0.5), right = 120;
+  const H = rows.length * rowH + 8;
+  const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', 'Quantidade de eventos por tipo no período');
+  const x = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.qtd)]).range([labW, W - right]);
+  const tip = ncTip(el);
+  const g = svg.selectAll('g').data(rows).join('g').attr('transform', (r, i) => `translate(0,${i * rowH})`);
+  g.append('text').attr('class', 'nc-lbl').attr('x', 0).attr('y', rowH / 2 + 4).text((r) => r.evento)
+    .each(function () { let s = this.textContent; while (this.getComputedTextLength() > labW - 8 && s.length > 4) { s = s.slice(0, -2); this.textContent = s + '…'; } });
+  g.append('rect').attr('x', labW).attr('y', 5).attr('height', rowH - 10).attr('rx', 3).attr('width', (r) => Math.max(1, x(r.qtd) - labW)).style('fill', NC.UNICA)
+    .on('pointermove', (ev, r) => tip.show(ev, [r.evento, `${NC.f0(r.qtd)} eventos`, `${r.veiculos} veículos`])).on('pointerleave', () => tip.hide());
+  g.append('text').attr('x', (r) => x(r.qtd) + 6).attr('y', rowH / 2 + 4).text((r) => `${NC.f0(r.qtd)} · ${r.veiculos} veíc.`)
+    .each(function () { const bb = this.getBBox(); if (bb.x + bb.width > W) this.setAttribute('x', W - bb.width); });
+});
+
+dash.draw('tabela', (tb) => {
+  const b = dash.data('base');
+  tb.replaceChildren();
+  if (b.status !== 'ok' || !b.data.length) return;
+  const rows = b.data;
+  const top = (k, n) => new Set(rows.filter((r) => r.avaliado).sort((a, c) => (c[k] ?? -1e9) - (a[k] ?? -1e9)).slice(0, n).map((r) => r.veiculo));
+  const hi = {min_acima: top('min_acima_100km', 5), banguela: top('banguela', 3), parado_h: top('parado_h', 5), outros: top('outros', 3)};
+  const cols = [
+    ['posicao', (v) => v ?? '–'], ['veiculo', null, 'l'], ['motorista', null, 'l'], ['grupo_modelo', null, 'l'],
+    ['km', NC.n(NC.f0)], ['litros', NC.n(NC.f0)], ['kml', NC.n(NC.f2)], ['kml_grupo', NC.n(NC.f2)],
+    ['desvio_kml_pct', (v) => v == null ? '—' : (v > 0 ? '+' : '') + NC.f1(v) + '%'],
+    ['verde_total_pct', (v) => v == null ? '—' : NC.f0(v) + '%'], ['ev_velocidade', NC.f0], ['min_acima', NC.f0], ['vel_max', (v) => v == null ? '–' : v],
+    ['banguela', NC.f0], ['parado_h', NC.f1], ['outros', NC.f0], ['pct_sem_id', (v) => v == null ? '–' : v + '%'], ['indice', (v) => v ?? '–']
+  ];
+  for (const r of rows) {
+    const tr = document.createElement('tr'); tr.dataset.key = r.veiculo;
+    if (!r.avaliado) tr.className = 'nc-dim';
+    for (const [k, f, cls] of cols) {
+      const td = document.createElement('td'); td.textContent = f ? f(r[k]) : r[k];
+      if (cls) td.className = cls;
+      if (r.avaliado) {
+        if (hi[k] && hi[k].has(r.veiculo) && r[k] > 0) td.className = 'nc-bad';
+        if (k === 'desvio_kml_pct' && r[k] != null && r[k] <= -15) td.className = 'nc-bad';
+        if (k === 'vel_max' && r[k] >= 110) td.className = 'nc-bad';
+        if (k === 'verde_total_pct' && r[k] != null && r[k] < 50) td.className = 'nc-warn';
+        if (k === 'pct_sem_id' && r[k] === 100) td.className = 'nc-warn';
+        if (k === 'indice') td.className = 'nc-ind';
+      }
+      tr.appendChild(td);
+    }
+    tb.appendChild(tr);
+  }
+});
+</script>
+
+<script>
+document.querySelectorAll('#f-limpar').forEach((bt) => bt.addEventListener('click', () => dash.resetParams()));
+const ncSeg = (sel, campo, desenhos) => document.querySelectorAll(`${sel} button`).forEach((bt) => {
+  bt.addEventListener('click', () => {
+    NC[campo] = bt.dataset.modo;
+    document.querySelectorAll(`${sel} button`).forEach((o) => o.classList.toggle('on', o === bt));
+    desenhos.forEach((d) => dash.draw(d));
+  });
+});
+ncSeg('#seg-media', 'modoMedia', ['r-media-top', 'r-media-bot']);
+ncSeg('#seg-evol', 'modoEvol', ['evol', 'evol-sub']);
+ncSeg('#seg-mot', 'modoMot', ['r-mot-top', 'r-mot-bot']);
+
+// ---------- período livre (de / até) ----------
+dash.draw('f-per', (box) => {
+  const d = dash.data('datas');
+  const ds = d.status === 'ok' && d.data ? d.data.map((r) => r.data).filter(Boolean).sort() : [];
+  const p = dash.params();
+  // Os campos são criados uma vez só e reaproveitados: recriar a cada atualização interrompia a digitação.
+  if (!box._per) {
+    box.replaceChildren();
+    const rot = (t) => { const s = document.createElement('span'); s.textContent = t; return s; };
+    const mk = (aria) => { const i = document.createElement('input'); i.type = 'date'; i.setAttribute('aria-label', aria); return i; };
+    const a = mk('Período: data inicial'), b = mk('Período: data final');
+    // Só aplica data completa e com ano plausível (o navegador dispara "change" a cada dígito do ano: 0002, 0020, 0202...).
+    const ok = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && +v.slice(0, 4) >= 2020 && +v.slice(0, 4) <= 2100;
+    const aplicar = () => {
+      const va = a.value, vb = b.value;
+      if (!va && !vb) { if (dash.params().ini || dash.params().fim) dash.setParams({ini: '', fim: ''}); return; }
+      if ((va && !ok(va)) || (vb && !ok(vb))) return; // ainda digitando
+      let x = va, y = vb; if (x && y && x > y) [x, y] = [y, x];
+      const q = dash.params();
+      if (q.ini === x && q.fim === y) return;
+      dash.setParams({ini: x, fim: y, mes: '', dia: ''});
+    };
+    let t = null;
+    const agendar = () => { clearTimeout(t); t = setTimeout(aplicar, 600); };
+    for (const i of [a, b]) {
+      i.addEventListener('change', agendar);
+      i.addEventListener('blur', () => { clearTimeout(t); aplicar(); });
+      i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(t); aplicar(); } });
+    }
+    box.append(rot('de'), a, rot('até'), b);
+    box._per = {a, b};
+  }
+  const {a, b} = box._per;
+  if (ds.length) { for (const i of [a, b]) { i.min = ds[0]; i.max = ds[ds.length - 1]; } }
+  // não mexe no campo que a pessoa está editando
+  if (document.activeElement !== a) a.value = p.ini || '';
+  if (document.activeElement !== b) b.value = p.fim || '';
+  box.classList.toggle('on', !!(p.ini || p.fim));
+});
+
+// ---------- pesquisa e comparação de motoristas ----------
+const ncMots = () => String(dash.params().mots || '').split('|').map((x) => x.trim()).filter(Boolean);
+const ncSetMots = (l) => dash.setParams({mots: l.join('|')});
+const NC_CMP_CORES = ['#24A6F9', '#0A2A4E', '#0F6FB8', '#E8A317', '#5CC6FF', '#3A5675', '#8FD0FC', '#1F9D6B'];
+const ncNormNome = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+dash.draw('f-mot', (box) => {
+  const d = dash.data('nomes_motoristas');
+  const nomes = d.status === 'ok' && d.data ? d.data : [];
+  const sel = ncMots();
+  box.replaceChildren();
+  sel.forEach((n, i) => {
+    const c = document.createElement('span'); c.className = 'nc-mchip';
+    const dot = document.createElement('i'); dot.style.background = NC_CMP_CORES[i % NC_CMP_CORES.length];
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = '×'; b.setAttribute('aria-label', `Tirar ${n}`);
+    b.onclick = () => ncSetMots(sel.filter((x) => x !== n));
+    c.append(dot, document.createTextNode(n), b); box.appendChild(c);
+  });
+  const inp = document.createElement('input'); inp.type = 'search'; inp.autocomplete = 'off';
+  inp.placeholder = sel.length ? 'Adicionar para comparar…' : 'Pesquisar motorista…'; inp.setAttribute('aria-label', 'Pesquisar motorista');
+  const sug = document.createElement('div'); sug.className = 'nc-sug'; sug.hidden = true;
+  let ativo = 0, achados = [];
+  const escolher = (n) => { if (n && !sel.includes(n)) ncSetMots([...sel, n]); };
+  const mostrar = () => {
+    const q = ncNormNome(inp.value);
+    achados = q ? nomes.filter((r) => !sel.includes(r.motorista) && ncNormNome(r.motorista).includes(q)).slice(0, 12) : [];
+    ativo = 0;
+    sug.replaceChildren(...achados.map((r, i) => {
+      const b = document.createElement('button'); b.type = 'button'; if (i === 0) b.className = 'on';
+      b.textContent = r.motorista; const sm = document.createElement('small'); sm.textContent = r.categoria; b.appendChild(sm);
+      b.onmousedown = (ev) => { ev.preventDefault(); escolher(r.motorista); };
+      return b;
+    }));
+    if (q && !achados.length) { const p = document.createElement('div'); p.style.cssText = 'padding:8px 10px;font-size:12px;color:#3A5675'; p.textContent = 'Nenhum motorista com esse nome.'; sug.appendChild(p); }
+    sug.hidden = !q;
+  };
+  inp.oninput = mostrar;
+  inp.onblur = () => setTimeout(() => { sug.hidden = true; }, 150);
+  inp.onkeydown = (ev) => {
+    const bs = sug.querySelectorAll('button');
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault(); if (!bs.length) return;
+      ativo = (ativo + (ev.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length;
+      bs.forEach((b, i) => b.classList.toggle('on', i === ativo));
+    } else if (ev.key === 'Enter') { ev.preventDefault(); if (achados[ativo]) escolher(achados[ativo].motorista); }
+    else if (ev.key === 'Escape') { sug.hidden = true; }
+  };
+  box.append(inp, sug);
+  const sec = document.getElementById('comparar');
+  if (sec) { if (sel.length) sec.removeAttribute('data-vazio'); else sec.setAttribute('data-vazio', ''); }
+});
+
+const NC_CMP_LINHAS = [
+  ['Categoria', (r) => r.categoria, null],
+  ['Pontuação (0 a 100)', (r) => r.pontuacao, 'max', (v) => NC.f0(v)],
+  ['Classe', (r) => r.classe, null],
+  ['Posição no ranking', (r) => r.posicao, 'min', (v) => `${v}º`],
+  ['Média de consumo (km/l)', (r) => r.kml, 'max', (v) => NC.f2(v)],
+  ['Desvio vs. média do modelo (%)', (r) => r.desvio_kml_pct, 'max', (v) => (v > 0 ? '+' : '') + NC.f1(v) + '%'],
+  ['Faixa verde (%)', (r) => r.verde_pct, 'max', (v) => NC.f1(v) + '%'],
+  ['Distância (km)', (r) => r.km, null, (v) => NC.f0(v)],
+  ['Diesel (litros)', (r) => r.litros, null, (v) => NC.f0(v)],
+  ['Dias de veículo atribuídos', (r) => r.dias, null, (v) => NC.f0(v)],
+  ['Tempo acima do limite (min/100 km)', (r) => r.min_acima_100km, 'min', (v) => NC.f2(v)],
+  ['Eventos acima de 100 km/h (por 100 km)', (r) => r.ev100_100km, 'min', (v) => NC.f2(v)],
+  ['Pico de velocidade (km/h)', (r) => r.pico_kmh, 'min', (v) => NC.f0(v)],
+  ['Banguela (por 100 km)', (r) => r.banguela_100km, 'min', (v) => NC.f2(v)],
+  ['Parado com motor ligado (h/100 km)', (r) => r.parado_h_100km, 'min', (v) => NC.f2(v)],
+  ['Condução brusca (pontos/100 km)', (r) => r.brusca_100km, 'min', (v) => NC.f2(v)],
+  ['Veículos', (r) => r.veiculos, null]
+];
+const ncCmpRows = () => { const d = dash.data('comparacao'); return d.status === 'ok' && d.data ? d.data : null; };
+dash.draw('cmp-sub', (el) => {
+  const r = ncCmpRows();
+  if (!r || !r.length) { ncSet(el, '—'); return; }
+  const sem = r.filter((x) => !x.tem_dados).map((x) => x.motorista);
+  const fora = r.filter((x) => x.tem_dados && x.pontuacao == null).map((x) => x.motorista);
+  const per = ncRow('periodo');
+  let t = `Período ${per ? per.texto : '—'}${dash.params().cat ? ` · categoria ${dash.params().cat}` : ''}. Em verde, o melhor valor de cada linha; em vermelho, o pior. Pontuação e posição são em relação a todos os motoristas do período, não só aos selecionados.`;
+  if (fora.length) t += ` Sem pontuação (menos de 500 km ou 3 dias): ${fora.join(', ')}.`;
+  if (sem.length) t += ` Sem dias atribuídos neste período ou categoria: ${sem.join(', ')}.`;
+  ncSet(el, t);
+});
+dash.draw('cmp-head', (th) => {
+  const r = ncCmpRows() || [];
+  const tr = document.createElement('tr');
+  const h0 = document.createElement('th'); h0.className = 'l'; h0.textContent = 'Indicador'; tr.appendChild(h0);
+  r.forEach((x, i) => {
+    const h = document.createElement('th'); const sw = document.createElement('span'); sw.className = 'nc-sw'; sw.style.background = NC_CMP_CORES[i % NC_CMP_CORES.length];
+    h.append(sw, document.createTextNode(x.motorista)); tr.appendChild(h);
+  });
+  th.replaceChildren(tr);
+});
+dash.draw('cmp-body', (tb) => {
+  const r = ncCmpRows() || [];
+  tb.replaceChildren(...NC_CMP_LINHAS.map(([rot, get, melhor, fmt]) => {
+    const tr = document.createElement('tr');
+    const td0 = document.createElement('td'); td0.className = 'l'; td0.textContent = rot; tr.appendChild(td0);
+    const vals = r.map((x) => (x.tem_dados ? get(x) : null));
+    const nums = vals.filter((v) => typeof v === 'number' && Number.isFinite(v));
+    const best = melhor && nums.length > 1 ? (melhor === 'max' ? Math.max(...nums) : Math.min(...nums)) : null;
+    const worst = melhor && nums.length > 1 ? (melhor === 'max' ? Math.min(...nums) : Math.max(...nums)) : null;
+    vals.forEach((v) => {
+      const td = document.createElement('td');
+      if (!fmt) { td.textContent = v == null || v === '' ? '—' : v; }
+      else td.textContent = typeof v === 'number' && Number.isFinite(v) ? fmt(v) : '—';
+      if (best != null && best !== worst && v === best) td.classList.add('nc-best');
+      else if (worst != null && best !== worst && v === worst) td.classList.add('nc-worst');
+      tr.appendChild(td);
+    });
+    return tr;
+  }));
+});
+dash.draw('cmp-serie', (el) => {
+  el.replaceChildren();
+  const r = (ncCmpRows() || []).map((x, i) => ({...x, cor: NC_CMP_CORES[i % NC_CMP_CORES.length], serie: (x.serie || []).filter((p) => p.km >= 50 && p.kml != null)})).filter((x) => x.serie.length);
+  if (!r.length) { el.textContent = 'Sem consumo diário atribuído aos motoristas selecionados neste período.'; return; }
+  const datas = Array.from(new Set(r.flatMap((x) => x.serie.map((p) => p.data)))).sort();
+  const W = el.clientWidth || 600, H = 300, m = {t: 20, r: 24, b: 34, l: 44};
+  const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', 'Média de consumo por dia dos motoristas selecionados, em km por litro');
+  const x = d3.scalePoint().domain(datas).range([m.l + 12, W - m.r]).padding(0.3);
+  const vals = r.flatMap((s) => s.serie.map((p) => p.kml).filter((v) => v != null));
+  const ext = d3.extent(vals);
+  const y = d3.scaleLinear().domain([Math.max(0, ext[0] - 0.2), ext[1] + 0.2]).nice().range([H - m.b, m.t]);
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - m.l - m.r)).tickPadding(8).tickFormat((v) => NC.f1(v)))
+    .call((g) => g.selectAll('.tick line').style('stroke', NC.GRADE));
+  const passo = Math.max(1, Math.ceil(datas.length / Math.max(4, Math.floor((W - m.l) / 46))));
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickSize(0).tickPadding(10).tickFormat((k, i) => (i % passo === 0 ? `${k.slice(8, 10)}/${k.slice(5, 7)}` : '')));
+  const tip = ncTip(el);
+  for (const s of r) {
+    const pts = datas.map((d) => s.serie.find((p) => p.data === d) || {data: d, kml: null});
+    svg.append('path').datum(pts).attr('d', d3.line().defined((p) => p.kml != null).x((p) => x(p.data)).y((p) => y(p.kml)))
+      .style('fill', 'none').style('stroke', s.cor).style('stroke-width', 2.5);
+    svg.append('g').selectAll('circle').data(s.serie.filter((p) => p.kml != null)).join('circle')
+      .attr('cx', (p) => x(p.data)).attr('cy', (p) => y(p.kml)).attr('r', 4.5).style('fill', s.cor).style('stroke', '#FFFFFF').style('stroke-width', 1.5)
+      .on('pointermove', (ev, p) => tip.show(ev, [s.motorista, ncDiaTxt(p.data), `Média: ${NC.f2(p.kml)} km/l`, `${NC.f0(p.km)} km · ${NC.f0(p.litros)} litros`]))
+      .on('pointerleave', () => tip.hide());
+  }
+});
+</script>
+
+<script>EncaixeAcesso.carregar('../dados/telemetria.bin?v=ea4b8bde64', '../dados/acessos.json?v=ea4b8bde64', (d) => {
+    const ds = {};
+    for (const [k, v] of Object.entries(d)) ds[k] = d3.csvParse(v);
+    dash.__iniciar(ds);
+  });</script>
+</body>
+</html>
