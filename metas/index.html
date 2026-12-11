@@ -1,0 +1,602 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Metas de consumo — Encaixe</title>
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="icon" type="image/png" sizes="64x64" href="../favicon.png">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;background:#F2F8FE;color:#0A2A4E;font-family:'Barlow','Segoe UI',Arial,sans-serif}
+.portal-nav{display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:#06203D;padding:8px 24px}
+.portal-nav a{color:#B9D3EA;text-decoration:none;font-size:13px;font-weight:600;padding:6px 14px;border-radius:999px}
+.portal-nav a.on{background:#24A6F9;color:#0A2A4E}
+.portal-nav a:hover:not(.on){color:#FFFFFF}
+.portal-nav .usuario{margin-left:auto;display:inline-flex;align-items:center;gap:8px;color:#FFFFFF;font-size:13px;font-weight:600;padding-right:4px}
+.portal-nav .usuario[hidden]{display:none}
+.portal-nav .usuario i{font-style:normal;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:#24A6F9;color:#0A2A4E;font-size:11px;font-weight:800;letter-spacing:.02em}
+.portal-nav .usuario:not([hidden])+.sair{margin-left:0}
+.portal-nav .sair{margin-left:auto;background:transparent;border:1px solid #3A5675;color:#B9D3EA;border-radius:999px;font:600 13px 'Barlow','Segoe UI',Arial,sans-serif;padding:5px 14px;cursor:pointer}
+.portal-nav .sair[hidden]{display:none}
+.acesso{position:fixed;inset:0;z-index:50;background:#F2F8FE;display:flex;align-items:center;justify-content:center;padding:24px}
+.acesso[hidden]{display:none}
+.acesso>div{max-width:460px;background:#FFFFFF;border:1px solid #DCEBF8;border-radius:18px;padding:28px;text-align:center;box-shadow:0 4px 14px rgba(10,42,78,.08)}
+.acesso h2{font-family:'Barlow Condensed','Segoe UI',sans-serif;font-size:26px;margin:0 0 8px;color:#0A2A4E}
+.acesso p{margin:0;color:#3A5675;font-size:15px;line-height:1.5}
+.acesso-logo{font-family:'Barlow Condensed','Segoe UI',sans-serif;font-weight:800;font-size:22px;letter-spacing:.06em;color:#0A2A4E;margin-bottom:18px;line-height:1}
+.acesso-logo span{display:block;font-weight:600;font-size:11px;letter-spacing:.32em;color:#0F6FB8;margin-top:4px}
+.acesso form{display:flex;flex-direction:column;gap:10px;margin-top:20px}
+.acesso form[hidden]{display:none}
+.acesso input{border:1px solid #B9D3EA;border-radius:999px;padding:11px 16px;font:15px 'Barlow','Segoe UI',Arial,sans-serif;color:#0A2A4E}
+.acesso input:focus{outline:2px solid #24A6F9;border-color:#24A6F9}
+.acesso button{border:0;border-radius:999px;background:#24A6F9;color:#0A2A4E;font:700 15px 'Barlow','Segoe UI',Arial,sans-serif;padding:11px 22px;cursor:pointer}
+.acesso small{color:#B3261E;font-size:13px;min-height:1em}
+@media (max-width:640px){.portal-nav{padding:8px 16px}.portal-nav .usuario span{display:none}}
+</style>
+</head>
+<body>
+<nav class="portal-nav" aria-label="BIs da Encaixe"><a href="../">Início</a><a href="../telemetria/">Telemetria</a><a href="../metas/" class="on">Metas de consumo</a><span class="usuario" hidden></span><button class="sair" hidden type="button">Sair</button></nav>
+<div id="acesso" class="acesso"><div><div class="acesso-logo">ENCAIXE<span>TRANSPORTES</span></div><h2>Carregando os dados…</h2><p>Um instante.</p><form hidden><input name="email" type="email" autocomplete="username" spellcheck="false" placeholder="E-mail" aria-label="E-mail"><input name="senha" type="password" autocomplete="current-password" placeholder="Senha" aria-label="Senha"><button type="submit">Entrar</button><small></small></form></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script>// Runtime mínimo que substitui o do Claude: guarda os cálculos (dash.calc),
+// as funções de desenho (dash.draw) e os filtros (dash.params).
+// Os dados entram por dash.__iniciar(datasets) depois de descriptografados.
+(function () {
+  const calcs = {};
+  const draws = {};
+  let dados = null;
+  let params = {};
+  const cache = new Map();
+  const usaParams = new Set();
+  let calculando = null;
+
+  function obter(id) {
+    if (dados && Object.prototype.hasOwnProperty.call(dados, id)) return dados[id];
+    if (cache.has(id)) return cache.get(id);
+    const c = calcs[id];
+    if (!c) throw new Error('Cálculo não encontrado: ' + id);
+    const anterior = calculando;
+    calculando = id;
+    const entradas = (c.inputs || []).map((i) => {
+      const v = obter(i);
+      if (usaParams.has(i)) usaParams.add(id);
+      return v;
+    });
+    const v = c.fn(...entradas);
+    calculando = anterior;
+    if (anterior && usaParams.has(id)) usaParams.add(anterior);
+    cache.set(id, v);
+    return v;
+  }
+
+  function desenhar(nome) {
+    const fn = draws[nome];
+    if (!fn) return;
+    document.querySelectorAll(`[data-draw="${nome}"]`).forEach((el) => {
+      try { fn(el); } catch (e) { console.error('Erro ao desenhar ' + nome, e); }
+    });
+  }
+
+  function desenharTudo() {
+    const vistos = new Set();
+    document.querySelectorAll('[data-draw]').forEach((el) => {
+      const n = el.dataset.draw;
+      if (!vistos.has(n)) { vistos.add(n); desenhar(n); }
+    });
+  }
+
+  function limparDependentesDeParams() {
+    for (const id of usaParams) cache.delete(id);
+  }
+
+  window.dash = {
+    calc(id, o) { calcs[id] = o; },
+    params() {
+      if (calculando) usaParams.add(calculando);
+      return params;
+    },
+    setParams(p) {
+      params = Object.assign({}, params, p);
+      for (const k of Object.keys(params)) if (params[k] === '' || params[k] == null) delete params[k];
+      limparDependentesDeParams();
+      if (dados) desenharTudo();
+    },
+    resetParams() {
+      params = {};
+      limparDependentesDeParams();
+      if (dados) desenharTudo();
+    },
+    data(id) {
+      if (!dados) return {status: 'loading', data: null};
+      try { return {status: 'ok', data: obter(id)}; }
+      catch (e) { console.error(e); return {status: 'error', data: null, error: String(e)}; }
+    },
+    draw(nome, fn) {
+      if (typeof fn === 'function') { draws[nome] = fn; if (dados) desenhar(nome); }
+      else if (dados) desenhar(nome);
+    },
+    onData() {},
+    colors: [],
+    __iniciar(ds) { dados = ds; cache.clear(); usaParams.clear(); desenharTudo(); }
+  };
+})();
+</script>
+<script>// Acesso por e-mail e senha. Os dados publicados ficam criptografados com uma chave
+// que muda a cada publicação; essa chave só pode ser aberta com a senha de um usuário
+// cadastrado. Nada de senha vai para servidor nenhum: tudo acontece no navegador.
+window.EncaixeAcesso = (function () {
+  const SESSAO = 'encaixe-bi-sessao';
+  const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const paraB64 = (u8) => btoa(String.fromCharCode(...u8));
+
+  async function idDe(email) {
+    const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('encaixe-bi:' + email));
+    return [...new Uint8Array(h)].map((x) => x.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function chaveDaSenha(senha, sal, iter) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({name: 'PBKDF2', salt: sal, iterations: iter, hash: 'SHA-256'}, base,
+      {name: 'AES-GCM', length: 256}, false, ['decrypt']);
+  }
+
+  async function descomprimir(buf) {
+    const s = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(s).text();
+  }
+
+  function lerSessao() { try { return JSON.parse(sessionStorage.getItem(SESSAO) || 'null'); } catch (e) { return null; } }
+  function gravarSessao(v) { try { v ? sessionStorage.setItem(SESSAO, JSON.stringify(v)) : sessionStorage.removeItem(SESSAO); } catch (e) {} }
+
+  async function acessos(url) {
+    const r = await fetch(url, {cache: 'no-store'});
+    if (!r.ok) throw new Error('arquivo');
+    return r.json();
+  }
+
+  async function entrar(urlAcessos, email, senha) {
+    const a = await acessos(urlAcessos);
+    const e = a.u[await idDe(email.trim().toLowerCase())];
+    if (!e) throw new Error('login');
+    const kek = await chaveDaSenha(senha, b64(e.s), a.iter);
+    let bruta;
+    try { bruta = new Uint8Array(await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64(e.i)}, kek, b64(e.k))); }
+    catch (x) { throw new Error('login'); }
+    gravarSessao({email: email.trim().toLowerCase(), k: paraB64(bruta), pub: a.pub});
+  }
+
+  async function abrir(url, sessao) {
+    const r = await fetch(url, {cache: 'no-store'});
+    if (!r.ok) throw new Error('arquivo');
+    const b = new Uint8Array(await r.arrayBuffer());
+    if (new TextDecoder().decode(b.slice(0, 4)) !== 'ENC2') throw new Error('formato');
+    const k = await crypto.subtle.importKey('raw', b64(sessao.k), 'AES-GCM', false, ['decrypt']);
+    let claro;
+    try { claro = await crypto.subtle.decrypt({name: 'AES-GCM', iv: b.slice(4, 16)}, k, b.slice(16)); }
+    catch (e) { throw new Error('sessao'); }
+    return JSON.parse(await descomprimir(claro));
+  }
+
+  function tela(titulo, texto, pedirLogin, urlAcessos, aoEntrar) {
+    const el = document.getElementById('acesso');
+    if (!el) return;
+    el.hidden = false;
+    el.querySelector('h2').textContent = titulo;
+    el.querySelector('p').textContent = texto;
+    const f = el.querySelector('form');
+    if (!f) return;
+    f.hidden = !pedirLogin;
+    if (!pedirLogin || f.dataset.ok) return;
+    f.dataset.ok = '1';
+    const msg = f.querySelector('small'), bt = f.querySelector('button');
+    f.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const email = f.elements.email.value, senha = f.elements.senha.value;
+      if (!email || !senha) { msg.textContent = 'Preencha e-mail e senha.'; return; }
+      bt.disabled = true; bt.textContent = 'Entrando…'; msg.textContent = '';
+      try { await entrar(urlAcessos, email, senha); f.elements.senha.value = ''; await aoEntrar(); }
+      catch (e) { msg.textContent = e.message === 'login' ? 'E-mail ou senha incorretos.' : 'Não foi possível entrar. Tente de novo em instantes.'; }
+      bt.disabled = false; bt.textContent = 'Entrar';
+    });
+    setTimeout(() => f.elements.email.focus(), 50);
+  }
+
+  // Nome para exibir, montado a partir do e-mail (gabriel.silverio@… → Gabriel Silverio).
+  function nomeDe(email) {
+    const local = String(email || '').split('@')[0];
+    const p = local.split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
+    return p.join(' ') || email;
+  }
+
+  function botaoSair(mostrar) {
+    const b = document.querySelector('.portal-nav .sair');
+    if (!b) return;
+    b.hidden = !mostrar;
+    const u = document.querySelector('.portal-nav .usuario');
+    const s = lerSessao();
+    if (u) {
+      u.hidden = !(mostrar && s && s.email);
+      if (!u.hidden) {
+        const nome = nomeDe(s.email);
+        u.title = s.email;
+        u.replaceChildren();
+        const av = document.createElement('i'); av.textContent = nome.split(' ').slice(0, 2).map((w) => w[0]).join('');
+        const t = document.createElement('span'); t.textContent = nome;
+        u.append(av, t);
+      }
+    }
+    b.onclick = () => { gravarSessao(null); location.reload(); };
+  }
+
+  // Devolve os dados abertos, pedindo login se preciso. `aoAbrir` recebe os dados.
+  async function carregar(urlDados, urlAcessos, aoAbrir) {
+    const tentar = async () => {
+      const s = lerSessao();
+      if (!s) {
+        botaoSair(false);
+        tela('Acesso aos BIs da Encaixe', 'Entre com seu e-mail e senha.', true, urlAcessos, tentar);
+        return;
+      }
+      try {
+        const d = await abrir(urlDados, s);
+        document.getElementById('acesso').hidden = true;
+        botaoSair(true);
+        if (aoAbrir) aoAbrir(d);
+      } catch (e) {
+        if (e.message === 'sessao') {
+          gravarSessao(null); botaoSair(false);
+          tela('Entre de novo', 'Os dados foram atualizados desde o seu último acesso. Entre com seu e-mail e senha.', true, urlAcessos, tentar);
+        } else {
+          tela('Não foi possível carregar os dados', 'Tente atualizar a página em alguns minutos.', false);
+        }
+      }
+    };
+    await tentar();
+  }
+
+  return {carregar};
+})();
+</script>
+<style>
+.mt{--navy:#0A2A4E;--navy2:#0E3460;--blue:#24A6F9;--blue-m:#0F6FB8;--blue-xl:#8FD0FC;--bg:#F2F8FE;--line:#DCEBF8;--fg:#0A2A4E;--fg2:#3A5675;--ok:#1F9D6B;--bad:#B3261E;--warn:#E8A317;
+  --head:'Barlow Condensed','Segoe UI','Arial Narrow',Arial,sans-serif;--text:'Barlow','Segoe UI',Arial,sans-serif;
+  background:var(--bg);color:var(--fg);font-family:var(--text);font-size:14px;min-height:100%}
+.mt-band{background:var(--navy);color:#fff;display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:18px 24px}
+.mt-logo{font-family:var(--head);font-weight:800;font-size:22px;letter-spacing:.06em;line-height:1;padding-right:20px;border-right:1px solid var(--navy2)}
+.mt-logo span{display:block;font-weight:600;font-size:11px;letter-spacing:.32em;color:var(--blue-xl);margin-top:4px}
+.mt-title{font-family:var(--head);font-weight:700;font-size:28px;text-transform:uppercase;margin:0;line-height:1.1}
+.mt-period{margin-left:auto;background:var(--navy2);border-radius:999px;padding:8px 16px;display:flex;align-items:center;gap:10px;font-size:13px}
+.mt-period small{color:var(--blue-xl);text-transform:uppercase;letter-spacing:.12em;font-size:11px;font-weight:600}
+.mt-period select{font-family:var(--head);font-size:18px;font-weight:700;background:transparent;color:#fff;border:0;cursor:pointer}
+.mt-period option{color:var(--fg)}
+.mt-body{display:flex;flex-direction:column;gap:20px;padding:20px 24px 28px}
+.mt-card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 1px 2px rgba(10,42,78,.04),0 4px 14px rgba(10,42,78,.05)}
+.mt-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px}
+.mt-l{font-size:12px;color:var(--fg2);font-weight:500}
+.mt-v{font-family:var(--head);font-weight:700;font-size:40px;line-height:1.05;color:var(--navy);font-variant-numeric:tabular-nums;margin-top:6px}
+.mt-v.ok{color:var(--ok)}.mt-v.bad{color:var(--bad)}
+.mt-s{font-size:12px;color:var(--fg2);margin-top:4px}
+.mt-eyebrow{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.14em;color:var(--blue-m);margin:0 0 6px}
+.mt-h2{font-family:var(--head);font-size:22px;font-weight:700;margin:0 0 6px}
+.mt-muted{color:var(--fg2);font-size:12px;margin:4px 0 12px}
+.mt-seg{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.mt-seg button{border:1px solid #B9D3EA;background:#fff;color:var(--fg);border-radius:999px;padding:6px 14px;font:600 13px var(--text);cursor:pointer}
+.mt-seg button.on{background:var(--blue);border-color:var(--blue);color:var(--navy);font-weight:700}
+.mt-wrap{overflow-x:auto}
+.mt-table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+.mt-table th{text-align:right;padding:9px 10px;background:var(--navy);color:#fff;font-weight:600;white-space:nowrap;position:sticky;top:0}
+.mt-table th.l,.mt-table td.l{text-align:left}
+.mt-table td{text-align:right;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.mt-table th.mt-ord{cursor:pointer;user-select:none}
+.mt-table th.mt-ord:hover{background:#0F3A66}
+.mt-table th.mt-ord i{font-style:normal;margin-left:6px;opacity:.45}
+.mt-table th.mt-ord i::after{content:'⇅'}
+.mt-table th.mt-ord.asc i,.mt-table th.mt-ord.desc i{opacity:1;color:var(--blue-xl,#8FD0FC)}
+.mt-table th.mt-ord.asc i::after{content:'▲'}.mt-table th.mt-ord.desc i::after{content:'▼'}
+.mt-table td.mt-rk{text-align:left;color:var(--fg2);font-weight:700}
+.mt-table td.obs{white-space:normal;min-width:260px;color:var(--fg2);font-size:12px}
+.mt-table tbody tr:nth-child(odd){background:#fff}.mt-table tbody tr:nth-child(even){background:var(--bg)}
+.mt-pill{display:inline-block;border-radius:999px;padding:2px 10px;font-weight:700;font-size:12px}
+.mt-pill.ok{background:#E3F4EC;color:var(--ok)}.mt-pill.bad{background:#FBE9E8;color:var(--bad)}.mt-pill.sem{background:#F1F4F8;color:var(--fg2)}
+.mt-neg{color:var(--bad)}.mt-pos{color:var(--ok)}
+.mt-tag{font-size:11px;color:var(--blue-m);font-weight:600}
+.mt-crit li{margin:5px 0}
+.mt-filters{background:#fff;border-bottom:1px solid var(--line);padding:14px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;position:sticky;top:0;z-index:15}
+.mt-filters .mt-eyebrow{margin:0}
+.mt-sel{font-family:var(--text);font-size:13px;color:var(--fg);background:#fff;border:1px solid #B9D3EA;border-radius:999px;padding:6px 12px;cursor:pointer}
+.mt-dir{min-width:78px}
+.mt-btn{font:600 13px var(--text);color:var(--fg);background:#fff;border:1px solid #B9D3EA;border-radius:999px;padding:6px 14px;cursor:pointer}
+.mt-grupo{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mt-busca{position:relative;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.mt-busca input{font-family:var(--text);font-size:13px;color:var(--fg);border:1px solid #B9D3EA;border-radius:999px;padding:6px 14px;min-width:240px}
+.mt-busca input:focus{outline:2px solid var(--blue);border-color:var(--blue)}
+.mt-chip{display:inline-flex;align-items:center;gap:6px;background:var(--blue);color:var(--navy);font-weight:700;border-radius:999px;padding:4px 6px 4px 12px;font-size:12px}
+.mt-chip i{display:inline-block;width:9px;height:9px;border-radius:50%;box-shadow:0 0 0 1.5px #fff}
+.mt-chip button{border:0;background:rgba(10,42,78,.15);color:var(--navy);border-radius:50%;width:18px;height:18px;line-height:16px;font-size:13px;cursor:pointer;padding:0}
+.mt-sug{position:absolute;top:100%;left:0;z-index:20;margin-top:4px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 18px rgba(10,42,78,.12);max-height:260px;overflow:auto;min-width:280px;padding:4px}
+.mt-sug[hidden]{display:none}
+.mt-sug button{display:block;width:100%;text-align:left;border:0;background:transparent;font:13px var(--text);color:var(--fg);padding:7px 10px;border-radius:8px;cursor:pointer}
+.mt-sug button:hover,.mt-sug button.on{background:var(--bg)}
+.mt-sug small{color:var(--fg2);margin-left:6px}
+#mt-cmp[hidden]{display:none}
+.mt-sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+@media (max-width:640px){.mt-band,.mt-body,.mt-filters{padding-left:16px;padding-right:16px}.mt-period{margin-left:0}.mt-v{font-size:32px}.mt-busca input{min-width:180px}}
+
+/* ---- barra de filtros (layout refinado, mesmo padrão da Telemetria) ---- */
+.mt-filters{display:grid;grid-template-columns:minmax(150px,180px) minmax(170px,220px) minmax(150px,180px) minmax(230px,1fr) auto auto;gap:12px 18px;align-items:end;padding:16px 24px 18px;box-shadow:0 10px 22px -18px rgba(10,42,78,.45)}
+.mt-filters .mt-grupo{flex-direction:column;align-items:stretch;gap:7px;min-width:0}
+.mt-filters .mt-eyebrow{font-size:11px;font-weight:700;letter-spacing:.16em;margin:0}
+.mt-filters .mt-sel,.mt-filters .mt-btn{height:36px;box-sizing:border-box;font:500 13.5px var(--text);color:var(--fg);background-color:#fff;border:1px solid #CFE1F2;border-radius:10px;box-shadow:0 1px 2px rgba(10,42,78,.05);transition:border-color .15s,box-shadow .15s,background-color .15s}
+.mt-filters .mt-sel{-webkit-appearance:none;appearance:none;padding:0 34px 0 12px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%230F6FB8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;width:100%;min-width:0}
+.mt-filters .mt-sel:hover,.mt-filters .mt-btn:hover{border-color:#9CCBF0}
+.mt-filters .mt-sel:focus,.mt-filters .mt-btn:focus-visible{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px rgba(36,166,249,.22)}
+.mt-filters .mt-sel.on{background-color:#E6F4FE;border-color:var(--blue);color:var(--navy);font-weight:700}
+.mt-fgrupo{display:flex;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:4px}
+.mt-fgrupo .mt-sel{border-color:transparent;min-width:170px}
+.mt-fgrupo .mt-dir{border-color:transparent;font-weight:700;color:var(--blue-m);padding:0 12px;white-space:nowrap}
+.mt-fgrupo .mt-dir.on{background:#E6F4FE;border-color:var(--blue);color:var(--navy)}
+.mt-filters .mt-busca{min-height:36px;box-sizing:border-box;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Ccircle cx='7' cy='7' r='4.6' fill='none' stroke='%230F6FB8' stroke-width='1.7'/%3E%3Cpath d='m10.5 10.5 3 3' stroke='%230F6FB8' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat 12px center;border:1px solid #CFE1F2;border-radius:10px;padding:3px 8px 3px 36px;box-shadow:0 1px 2px rgba(10,42,78,.05);transition:border-color .15s,box-shadow .15s}
+.mt-filters .mt-busca:hover{border-color:#9CCBF0}
+.mt-filters .mt-busca:focus-within{border-color:var(--blue);box-shadow:0 0 0 3px rgba(36,166,249,.22)}
+.mt-filters .mt-busca input{flex:1;min-width:140px;height:28px;border:0;outline:none;background:transparent;padding:0 4px;font:500 13.5px var(--text)}
+.mt-filters .mt-busca input:focus{outline:none}
+.mt-filters .mt-chip{padding:3px 5px 3px 10px;border-radius:8px}
+.mt-filters #mt-limpar{display:inline-flex;align-items:center;gap:7px;border-color:transparent;box-shadow:none;background:transparent;color:var(--blue-m);font-weight:700;padding:0 12px;white-space:nowrap}
+.mt-filters #mt-limpar:hover{background:var(--bg);border-color:var(--line)}
+.mt-filters #mt-limpar svg{width:15px;height:15px}
+@media (max-width:1280px){.mt-filters{grid-template-columns:repeat(3,minmax(0,1fr))}.mt-filters .mt-grupo:nth-child(4){grid-column:1/-1}.mt-filters #mt-limpar{justify-self:end}.mt-filters .mt-grupo:nth-child(5){grid-column:span 2}}
+@media (max-width:640px){.mt-filters{grid-template-columns:1fr}.mt-filters .mt-grupo:nth-child(5){grid-column:auto}.mt-filters #mt-limpar{justify-self:start}.mt-fgrupo .mt-sel{min-width:0;flex:1}}
+</style>
+
+<div class="mt">
+  <header class="mt-band">
+    <div class="mt-logo" aria-label="Encaixe Transportes">ENCAIXE<span>TRANSPORTES</span></div>
+    <h1 class="mt-title">Metas de consumo por motorista</h1>
+    <div class="mt-period"><small>Período analisado</small><b id="mt-per" style="font-family:var(--head);font-size:18px">—</b></div>
+  </header>
+  <section class="mt-filters" aria-label="Filtros">
+    <div class="mt-grupo"><p class="mt-eyebrow">Mês</p><select class="mt-sel" id="mt-mes" aria-label="Mês"></select></div>
+    <div class="mt-grupo"><p class="mt-eyebrow">Categoria do motorista</p><select class="mt-sel" id="mt-cat" aria-label="Categoria"></select></div>
+    <div class="mt-grupo"><p class="mt-eyebrow">Situação</p><select class="mt-sel" id="mt-sit" aria-label="Situação"><option value="">Todas</option><option value="Atingiu">Atingiram</option><option value="Não atingiu">Não atingiram</option></select></div>
+    <div class="mt-grupo"><p class="mt-eyebrow">Motoristas</p><div class="mt-busca" id="mt-mot"></div></div>
+    <div class="mt-grupo"><p class="mt-eyebrow">Ordenar por</p><div class="mt-fgrupo"><select class="mt-sel" id="mt-ordk" aria-label="Ordenar por"><option value="">Padrão (situação)</option><option value="motorista">Motorista</option><option value="categoria">Categoria</option><option value="media">Média (km/l)</option><option value="meta">Meta (km/l)</option><option value="dif">Diferença (%)</option><option value="km_mes">Km no mês</option><option value="km_avaliados">Km avaliados</option><option value="litros">Litros acima da meta</option><option value="placas">Placas</option></select><button type="button" class="mt-btn mt-dir" id="mt-dir" title="Inverter a ordem">A→Z ▲</button></div></div>
+    <button type="button" class="mt-btn" id="mt-limpar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.8h2.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>Limpar filtros</button>
+  </section>
+  <main class="mt-body">
+    <section class="mt-tiles">
+      <div class="mt-card"><div class="mt-l">Atingiram a meta</div><div class="mt-v ok" id="k-at">—</div><div class="mt-s" id="k-at-s"></div></div>
+      <div class="mt-card"><div class="mt-l">Não atingiram</div><div class="mt-v bad" id="k-nao">—</div><div class="mt-s" id="k-nao-s"></div></div>
+      <div class="mt-card"><div class="mt-l">Diesel acima da meta (litros)</div><div class="mt-v" id="k-l">—</div><div class="mt-s">soma de quem não atingiu</div></div>
+      <div class="mt-card"><div class="mt-l">Custo acima da meta (R$)</div><div class="mt-v" id="k-rs">—</div><div class="mt-s" id="k-rs-s"></div></div>
+    </section>
+
+    <section class="mt-card" id="mt-cmp" hidden>
+      <p class="mt-eyebrow">Pesquisa e comparação de motoristas</p>
+      <h2 class="mt-h2">Média × meta dos motoristas selecionados (km/l)</h2>
+      <p class="mt-muted">Barra = média do mês; traço escuro = meta. Barra em verde: atingiu a meta; em vermelho: ficou abaixo.</p>
+      <div id="mt-cmp-graf"></div>
+    </section>
+
+    <section class="mt-card">
+      <p class="mt-eyebrow">Fechamento do mês</p>
+      <h2 class="mt-h2">Média de consumo × meta (km/l)</h2>
+      <p class="mt-muted">Motoristas PX fora da análise. A média vem da telemetria do BI; quem não aparece no BI usa a média de abastecimento do CTA Plus.</p>
+      <div class="mt-wrap">
+        <table class="mt-table">
+          <thead><tr>
+            <th class="l mt-pos-h">#</th><th class="l mt-ord" data-k="motorista" title="Clique para ordenar A→Z / Z→A">Motorista<i></i></th><th class="l mt-ord" data-k="categoria" title="Clique para ordenar A→Z / Z→A">Categoria<i></i></th><th class="l mt-ord" data-k="situacao" title="Clique para ordenar A→Z / Z→A">Situação<i></i></th><th class="mt-ord" data-k="media" title="Clique para ordenar A→Z / Z→A">Média (km/l)<i></i></th><th class="mt-ord" data-k="meta" title="Clique para ordenar A→Z / Z→A">Meta (km/l)<i></i></th><th class="mt-ord" data-k="dif" title="Clique para ordenar A→Z / Z→A">Diferença (%)<i></i></th><th class="mt-ord" data-k="km_mes" title="Clique para ordenar A→Z / Z→A">Km no mês<i></i></th><th class="mt-ord" data-k="km_avaliados" title="Clique para ordenar A→Z / Z→A">Km avaliados<i></i></th><th class="mt-ord" data-k="litros" title="Clique para ordenar A→Z / Z→A">Litros acima da meta<i></i></th><th class="l mt-ord" data-k="placas" title="Clique para ordenar A→Z / Z→A">Placas<i></i></th><th class="l mt-ord" data-k="origem_meta" title="Clique para ordenar A→Z / Z→A">Origem da meta<i></i></th><th class="l mt-ord" data-k="observacao" title="Clique para ordenar A→Z / Z→A">Observação<i></i></th>
+          </tr></thead>
+          <tbody id="mt-linhas"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="mt-card">
+      <p class="mt-eyebrow">Como foi calculado</p>
+      <ul class="mt-crit">
+        <li><b>Situação:</b> atingiu quando a média do mês é maior ou igual à meta.</li>
+        <li><b>Meta:</b> a do relatório CTA Plus, por placa. Motorista em mais de uma placa: meta ponderada pelos km de cada placa. Placa com meta 0 (S-Way 540): meta deduzida de 1,90 km/l. Placa fora do relatório: média das metas das placas da mesma categoria.</li>
+        <li><b>Litros acima da meta:</b> km avaliados ÷ média − km avaliados ÷ meta. Custo ao preço médio do diesel no mês.</li>
+        <li><b>Fora da relação (seria PX):</b> motorista que não está na relação da Encaixe; a categoria precisa ser confirmada.</li>
+      </ul>
+    </section>
+  </main>
+</div>
+
+<script>
+window.Metas = (function () {
+  const loc = d3.formatLocale({decimal: ',', thousands: '.', grouping: [3], currency: ['R$ ', '']});
+  const f0 = loc.format(',.0f'), f2 = loc.format(',.2f'), p1 = loc.format('+.1%'), rs0 = loc.format('$,.0f');
+  const MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+  const mesTxt = (m) => `${MESES[+m.slice(5, 7) - 1]}/${m.slice(0, 4)}`;
+  const CORES = ['#24A6F9', '#0A2A4E', '#0F6FB8', '#E8A317', '#5CC6FF', '#3A5675', '#8FD0FC', '#1F9D6B'];
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  let linhas = [], precos = {}, mots = [];
+  const $ = (id) => document.getElementById(id);
+
+  function preparar(dados) {
+    precos = Object.fromEntries((dados.preco || []).map((r) => [r.mes, +r.preco_litro_rs]));
+    linhas = [];
+    for (const [nome, rows] of Object.entries(dados)) {
+      if (!nome.startsWith('metas_')) continue;
+      for (const r of rows) {
+        const media = r.media_kml === '' ? null : +r.media_kml;
+        const meta = r.meta_kml === '' ? null : +r.meta_kml;
+        const kma = +r.km_avaliados || 0;
+        const sit = meta == null || media == null ? 'Sem meta' : media >= meta ? 'Atingiu' : 'Não atingiu';
+        linhas.push({...r, media, meta, km_mes: +r.km_mes || 0, km_avaliados: kma, situacao: sit,
+          dif: meta && media != null ? media / meta - 1 : null,
+          litros: sit === 'Não atingiu' ? kma / media - kma / meta : 0});
+      }
+    }
+    const meses = [...new Set(linhas.map((r) => r.mes))].sort().reverse();
+    $('mt-mes').innerHTML = meses.map((m) => `<option value="${m}">${mesTxt(m)}</option>`).join('');
+    $('mt-mes').onchange = () => { montarCategorias(); desenhar(); };
+    $('mt-cat').onchange = desenhar;
+    $('mt-sit').onchange = desenhar;
+    $('mt-ordk').onchange = () => { ord.k = $('mt-ordk').value || null; ord.asc = true; desenhar(); };
+    $('mt-dir').onclick = () => { if (!ord.k) { ord.k = 'motorista'; ord.asc = true; } else ord.asc = !ord.asc; desenhar(); };
+    $('mt-limpar').onclick = () => { $('mt-cat').value = ''; $('mt-sit').value = ''; mots = []; ord.k = null; desenhar(); };
+    montarCategorias();
+    desenhar();
+  }
+
+  function montarCategorias() {
+    const doMes = linhas.filter((r) => r.mes === $('mt-mes').value);
+    const atual = $('mt-cat').value;
+    const cats = [...new Set(doMes.map((r) => r.categoria))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    $('mt-cat').innerHTML = '<option value="">Todas as categorias</option>' + cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    $('mt-cat').value = cats.includes(atual) ? atual : '';
+  }
+
+  function busca(doMes) {
+    const box = $('mt-mot');
+    box.replaceChildren();
+    mots.forEach((n, i) => {
+      const c = document.createElement('span'); c.className = 'mt-chip';
+      const dot = document.createElement('i'); dot.style.background = CORES[i % CORES.length];
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = '×'; b.setAttribute('aria-label', `Tirar ${n}`);
+      b.onclick = () => { mots = mots.filter((x) => x !== n); desenhar(); };
+      c.append(dot, document.createTextNode(n), b); box.appendChild(c);
+    });
+    const inp = document.createElement('input'); inp.type = 'search'; inp.autocomplete = 'off';
+    inp.placeholder = mots.length ? 'Adicionar para comparar…' : 'Pesquisar motorista…'; inp.setAttribute('aria-label', 'Pesquisar motorista');
+    const sug = document.createElement('div'); sug.className = 'mt-sug'; sug.hidden = true;
+    let ativo = 0, achados = [];
+    const escolher = (n) => { if (n && !mots.includes(n)) { mots = [...mots, n]; desenhar(); setTimeout(() => { const i = $('mt-mot').querySelector('input'); if (i) i.focus(); }, 0); } };
+    const mostrar = () => {
+      const q = norm(inp.value);
+      achados = q ? doMes.filter((r) => !mots.includes(r.motorista) && norm(r.motorista).includes(q)).slice(0, 12) : [];
+      ativo = 0;
+      sug.replaceChildren(...achados.map((r, i) => {
+        const b = document.createElement('button'); b.type = 'button'; if (i === 0) b.className = 'on';
+        b.textContent = r.motorista; const sm = document.createElement('small'); sm.textContent = r.categoria; b.appendChild(sm);
+        b.onmousedown = (ev) => { ev.preventDefault(); escolher(r.motorista); };
+        return b;
+      }));
+      if (q && !achados.length) { const p = document.createElement('div'); p.style.cssText = 'padding:8px 10px;font-size:12px;color:#3A5675'; p.textContent = 'Nenhum motorista com esse nome neste mês.'; sug.appendChild(p); }
+      sug.hidden = !q;
+    };
+    inp.oninput = mostrar;
+    inp.onblur = () => setTimeout(() => { sug.hidden = true; }, 150);
+    inp.onkeydown = (ev) => {
+      const bs = sug.querySelectorAll('button');
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault(); if (!bs.length) return;
+        ativo = (ativo + (ev.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length;
+        bs.forEach((b, i) => b.classList.toggle('on', i === ativo));
+      } else if (ev.key === 'Enter') { ev.preventDefault(); if (achados[ativo]) escolher(achados[ativo].motorista); }
+      else if (ev.key === 'Escape') sug.hidden = true;
+    };
+    box.append(inp, sug);
+  }
+
+  function grafico(rows) {
+    const el = $('mt-cmp-graf');
+    el.replaceChildren();
+    const W = el.clientWidth || 800, lh = 44, m = {t: 26, r: 70, b: 10, l: 230};
+    const H = m.t + rows.length * lh + m.b;
+    const svg = d3.select(el).append('svg').attr('width', '100%').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img')
+      .attr('aria-label', 'Média e meta de consumo dos motoristas selecionados, em km por litro');
+    const mx = d3.max(rows, (r) => Math.max(r.media || 0, r.meta || 0)) || 1;
+    const x = d3.scaleLinear().domain([0, mx * 1.08]).range([m.l, W - m.r]);
+    svg.append('g').attr('transform', `translate(0,${m.t - 6})`).call(d3.axisTop(x).ticks(5).tickSize(-(rows.length * lh)).tickFormat((v) => f2(v).replace(',00', '')))
+      .call((g) => g.selectAll('.tick line').style('stroke', '#DCEBF8')).call((g) => g.select('.domain').remove())
+      .call((g) => g.selectAll('text').style('fill', '#3A5675').style('font-size', '11px'));
+    rows.forEach((r, i) => {
+      const y = m.t + i * lh + 8, cor = r.situacao === 'Atingiu' ? '#1F9D6B' : r.situacao === 'Não atingiu' ? '#B3261E' : '#B9D3EA';
+      const g = svg.append('g');
+      g.append('rect').attr('x', 4).attr('y', y + 6).attr('width', 10).attr('height', 10).attr('rx', 3).style('fill', CORES[i % CORES.length]);
+      g.append('text').attr('x', 20).attr('y', y + 15).text(r.motorista.length > 30 ? r.motorista.slice(0, 29) + '…' : r.motorista).style('font-size', '13px').style('font-weight', 600).style('fill', '#0A2A4E');
+      if (r.media != null) {
+        g.append('rect').attr('x', x(0)).attr('y', y).attr('width', Math.max(0, x(r.media) - x(0))).attr('height', 22).attr('rx', 4).style('fill', cor).style('opacity', 0.85);
+        g.append('text').attr('x', x(r.media) + 6).attr('y', y + 15).text(`${f2(r.media)}${r.dif != null ? ` (${p1(r.dif)})` : ''}`).style('font-size', '12px').style('font-weight', 700).style('fill', cor === '#B9D3EA' ? '#3A5675' : cor);
+      }
+      if (r.meta != null) {
+        g.append('line').attr('x1', x(r.meta)).attr('x2', x(r.meta)).attr('y1', y - 4).attr('y2', y + 26).style('stroke', '#0A2A4E').style('stroke-width', 3);
+      }
+    });
+  }
+
+  // Ordenação pelos cabeçalhos: 1º clique A→Z (ou menor→maior), 2º Z→A, 3º volta à ordem padrão.
+  const ord = {k: null, asc: true};
+  document.addEventListener('click', (e) => {
+    const th = e.target.closest('.mt-table th.mt-ord');
+    if (!th) return;
+    if (ord.k !== th.dataset.k) { ord.k = th.dataset.k; ord.asc = true; }
+    else if (ord.asc) ord.asc = false;
+    else ord.k = null;
+    desenhar();
+  });
+
+  function desenhar() {
+    const mes = $('mt-mes').value, cat = $('mt-cat').value, sit = $('mt-sit').value;
+    $('mt-per').textContent = mes ? `01 a ${new Date(+mes.slice(0, 4), +mes.slice(5, 7), 0).getDate()}/${mes.slice(5, 7)}/${mes.slice(0, 4)}` : '—';
+    const doMes = linhas.filter((r) => r.mes === mes);
+    mots = mots.filter((n) => doMes.some((r) => r.motorista === n));
+    busca(doMes);
+    const sel = new Set(mots);
+    const base = doMes.filter((r) => (!cat || r.categoria === cat) && (!sit || r.situacao === sit) && (!sel.size || sel.has(r.motorista)));
+
+    const cta = (r) => r.fonte_media.startsWith('CTA');
+    const at = base.filter((r) => r.situacao === 'Atingiu'), nao = base.filter((r) => r.situacao === 'Não atingiu');
+    const litros = d3.sum(base, (r) => r.litros), preco = precos[mes];
+    $('k-at').textContent = at.length;
+    $('k-at-s').textContent = at.some(cta) ? `${at.filter(cta).length} pela média do CTA Plus` : '';
+    $('k-nao').textContent = nao.length;
+    $('k-nao-s').textContent = nao.some(cta) ? `${nao.filter(cta).length} pela média do CTA Plus` : '';
+    $('k-l').textContent = f0(litros);
+    $('k-rs').textContent = preco ? rs0(litros * preco) : '—';
+    $('k-rs-s').textContent = preco ? `diesel a ${loc.format('$,.2f')(preco)}/L` : 'preço do diesel do mês não informado';
+
+    const cmpRows = mots.map((n) => doMes.find((r) => r.motorista === n)).filter(Boolean);
+    $('mt-cmp').hidden = !cmpRows.length;
+    if (cmpRows.length) grafico(cmpRows);
+
+    const ordem = {'Atingiu': 0, 'Não atingiu': 1, 'Sem meta': 2};
+    let vis = base.slice().sort((a, b) => sel.size ? mots.indexOf(a.motorista) - mots.indexOf(b.motorista) : ordem[a.situacao] - ordem[b.situacao] || (b.dif ?? -9) - (a.dif ?? -9));
+    if (ord.k) {
+      const v = (r) => ord.k === 'situacao' ? ordem[r.situacao] : r[ord.k];
+      const cmp = (a, b) => {
+        const x = v(a), y = v(b), vx = x == null || x === '', vy = y == null || y === '';
+        if (vx || vy) return vx - vy; // vazios sempre no fim
+        const c = typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'pt-BR', {numeric: true, sensitivity: 'base'});
+        return ord.asc ? c : -c;
+      };
+      vis = vis.sort(cmp);
+    }
+    $('mt-ordk').value = ord.k || '';
+    $('mt-ordk').classList.toggle('on', !!ord.k); $('mt-dir').classList.toggle('on', !!ord.k);
+    $('mt-cat').classList.toggle('on', !!cat); $('mt-sit').classList.toggle('on', !!sit);
+    $('mt-dir').textContent = !ord.k ? 'A→Z ▲' : ord.asc ? 'A→Z ▲' : 'Z→A ▼';
+    document.querySelectorAll('.mt-table th.mt-ord').forEach((th) => th.className = `${th.className.replace(/ ?(asc|desc)/g, '')}${th.dataset.k === ord.k ? (ord.asc ? ' asc' : ' desc') : ''}`);
+    const pill = (s) => `<span class="mt-pill ${s === 'Atingiu' ? 'ok' : s === 'Não atingiu' ? 'bad' : 'sem'}">${s}</span>`;
+    const sw = (r) => sel.size ? `<span class="mt-sw" style="background:${CORES[mots.indexOf(r.motorista) % CORES.length]}"></span>` : '';
+    $('mt-linhas').innerHTML = vis.length ? vis.map((r, i) => `<tr>
+      <td class="mt-rk">${i + 1}º</td><td class="l">${sw(r)}<b>${esc(r.motorista)}</b>${cta(r) ? '<br><span class="mt-tag">média do CTA Plus</span>' : ''}</td>
+      <td class="l">${esc(r.categoria)}</td><td class="l">${pill(r.situacao)}</td>
+      <td>${r.media == null ? '—' : f2(r.media)}</td><td>${r.meta == null ? '—' : f2(r.meta)}</td>
+      <td class="${r.dif < 0 ? 'mt-neg' : 'mt-pos'}">${r.dif == null ? '—' : p1(r.dif)}</td>
+      <td>${f0(r.km_mes)}</td><td>${f0(r.km_avaliados)}</td><td>${r.litros ? f0(r.litros) : '0'}</td>
+      <td class="l">${esc(r.placas)}</td><td class="l">${esc(r.origem_meta)}</td><td class="obs">${esc(r.observacao)}</td></tr>`).join('')
+      : '<tr><td class="l" colspan="13">Nenhum motorista com esses filtros.</td></tr>';
+  }
+
+  return {preparar};
+})();
+</script>
+
+<script>EncaixeAcesso.carregar('../dados/metas.bin?v=39706feae8', '../dados/acessos.json?v=39706feae8', (d) => {
+    const ds = {};
+    for (const [k, v] of Object.entries(d)) ds[k] = d3.csvParse(v);
+    Metas.preparar(ds);
+  });</script>
+</body>
+</html>

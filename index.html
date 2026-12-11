@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>BIs — Encaixe Transportes</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;background:#F2F8FE;color:#0A2A4E;font-family:'Barlow','Segoe UI',Arial,sans-serif}
+.portal-nav{display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:#06203D;padding:8px 24px}
+.portal-nav a{color:#B9D3EA;text-decoration:none;font-size:13px;font-weight:600;padding:6px 14px;border-radius:999px}
+.portal-nav a.on{background:#24A6F9;color:#0A2A4E}
+.portal-nav a:hover:not(.on){color:#FFFFFF}
+.portal-nav .usuario{margin-left:auto;display:inline-flex;align-items:center;gap:8px;color:#FFFFFF;font-size:13px;font-weight:600;padding-right:4px}
+.portal-nav .usuario[hidden]{display:none}
+.portal-nav .usuario i{font-style:normal;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:#24A6F9;color:#0A2A4E;font-size:11px;font-weight:800;letter-spacing:.02em}
+.portal-nav .usuario:not([hidden])+.sair{margin-left:0}
+.portal-nav .sair{margin-left:auto;background:transparent;border:1px solid #3A5675;color:#B9D3EA;border-radius:999px;font:600 13px 'Barlow','Segoe UI',Arial,sans-serif;padding:5px 14px;cursor:pointer}
+.portal-nav .sair[hidden]{display:none}
+.acesso{position:fixed;inset:0;z-index:50;background:#F2F8FE;display:flex;align-items:center;justify-content:center;padding:24px}
+.acesso[hidden]{display:none}
+.acesso>div{max-width:460px;background:#FFFFFF;border:1px solid #DCEBF8;border-radius:18px;padding:28px;text-align:center;box-shadow:0 4px 14px rgba(10,42,78,.08)}
+.acesso h2{font-family:'Barlow Condensed','Segoe UI',sans-serif;font-size:26px;margin:0 0 8px;color:#0A2A4E}
+.acesso p{margin:0;color:#3A5675;font-size:15px;line-height:1.5}
+.acesso-logo{font-family:'Barlow Condensed','Segoe UI',sans-serif;font-weight:800;font-size:22px;letter-spacing:.06em;color:#0A2A4E;margin-bottom:18px;line-height:1}
+.acesso-logo span{display:block;font-weight:600;font-size:11px;letter-spacing:.32em;color:#0F6FB8;margin-top:4px}
+.acesso form{display:flex;flex-direction:column;gap:10px;margin-top:20px}
+.acesso form[hidden]{display:none}
+.acesso input{border:1px solid #B9D3EA;border-radius:999px;padding:11px 16px;font:15px 'Barlow','Segoe UI',Arial,sans-serif;color:#0A2A4E}
+.acesso input:focus{outline:2px solid #24A6F9;border-color:#24A6F9}
+.acesso button{border:0;border-radius:999px;background:#24A6F9;color:#0A2A4E;font:700 15px 'Barlow','Segoe UI',Arial,sans-serif;padding:11px 22px;cursor:pointer}
+.acesso small{color:#B3261E;font-size:13px;min-height:1em}
+@media (max-width:640px){.portal-nav{padding:8px 16px}.portal-nav .usuario span{display:none}}
+</style>
+</head>
+<body>
+<nav class="portal-nav" aria-label="BIs da Encaixe"><a href="" class="on">Início</a><a href="telemetria/">Telemetria</a><a href="metas/">Metas de consumo</a><span class="usuario" hidden></span><button class="sair" hidden type="button">Sair</button></nav>
+<div id="acesso" class="acesso"><div><div class="acesso-logo">ENCAIXE<span>TRANSPORTES</span></div><h2>Carregando os dados…</h2><p>Um instante.</p><form hidden><input name="email" type="email" autocomplete="username" spellcheck="false" placeholder="E-mail" aria-label="E-mail"><input name="senha" type="password" autocomplete="current-password" placeholder="Senha" aria-label="Senha"><button type="submit">Entrar</button><small></small></form></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script>// Runtime mínimo que substitui o do Claude: guarda os cálculos (dash.calc),
+// as funções de desenho (dash.draw) e os filtros (dash.params).
+// Os dados entram por dash.__iniciar(datasets) depois de descriptografados.
+(function () {
+  const calcs = {};
+  const draws = {};
+  let dados = null;
+  let params = {};
+  const cache = new Map();
+  const usaParams = new Set();
+  let calculando = null;
+
+  function obter(id) {
+    if (dados && Object.prototype.hasOwnProperty.call(dados, id)) return dados[id];
+    if (cache.has(id)) return cache.get(id);
+    const c = calcs[id];
+    if (!c) throw new Error('Cálculo não encontrado: ' + id);
+    const anterior = calculando;
+    calculando = id;
+    const entradas = (c.inputs || []).map((i) => {
+      const v = obter(i);
+      if (usaParams.has(i)) usaParams.add(id);
+      return v;
+    });
+    const v = c.fn(...entradas);
+    calculando = anterior;
+    if (anterior && usaParams.has(id)) usaParams.add(anterior);
+    cache.set(id, v);
+    return v;
+  }
+
+  function desenhar(nome) {
+    const fn = draws[nome];
+    if (!fn) return;
+    document.querySelectorAll(`[data-draw="${nome}"]`).forEach((el) => {
+      try { fn(el); } catch (e) { console.error('Erro ao desenhar ' + nome, e); }
+    });
+  }
+
+  function desenharTudo() {
+    const vistos = new Set();
+    document.querySelectorAll('[data-draw]').forEach((el) => {
+      const n = el.dataset.draw;
+      if (!vistos.has(n)) { vistos.add(n); desenhar(n); }
+    });
+  }
+
+  function limparDependentesDeParams() {
+    for (const id of usaParams) cache.delete(id);
+  }
+
+  window.dash = {
+    calc(id, o) { calcs[id] = o; },
+    params() {
+      if (calculando) usaParams.add(calculando);
+      return params;
+    },
+    setParams(p) {
+      params = Object.assign({}, params, p);
+      for (const k of Object.keys(params)) if (params[k] === '' || params[k] == null) delete params[k];
+      limparDependentesDeParams();
+      if (dados) desenharTudo();
+    },
+    resetParams() {
+      params = {};
+      limparDependentesDeParams();
+      if (dados) desenharTudo();
+    },
+    data(id) {
+      if (!dados) return {status: 'loading', data: null};
+      try { return {status: 'ok', data: obter(id)}; }
+      catch (e) { console.error(e); return {status: 'error', data: null, error: String(e)}; }
+    },
+    draw(nome, fn) {
+      if (typeof fn === 'function') { draws[nome] = fn; if (dados) desenhar(nome); }
+      else if (dados) desenhar(nome);
+    },
+    onData() {},
+    colors: [],
+    __iniciar(ds) { dados = ds; cache.clear(); usaParams.clear(); desenharTudo(); }
+  };
+})();
+</script>
+<script>// Acesso por e-mail e senha. Os dados publicados ficam criptografados com uma chave
+// que muda a cada publicação; essa chave só pode ser aberta com a senha de um usuário
+// cadastrado. Nada de senha vai para servidor nenhum: tudo acontece no navegador.
+window.EncaixeAcesso = (function () {
+  const SESSAO = 'encaixe-bi-sessao';
+  const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const paraB64 = (u8) => btoa(String.fromCharCode(...u8));
+
+  async function idDe(email) {
+    const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('encaixe-bi:' + email));
+    return [...new Uint8Array(h)].map((x) => x.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function chaveDaSenha(senha, sal, iter) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({name: 'PBKDF2', salt: sal, iterations: iter, hash: 'SHA-256'}, base,
+      {name: 'AES-GCM', length: 256}, false, ['decrypt']);
+  }
+
+  async function descomprimir(buf) {
+    const s = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(s).text();
+  }
+
+  function lerSessao() { try { return JSON.parse(sessionStorage.getItem(SESSAO) || 'null'); } catch (e) { return null; } }
+  function gravarSessao(v) { try { v ? sessionStorage.setItem(SESSAO, JSON.stringify(v)) : sessionStorage.removeItem(SESSAO); } catch (e) {} }
+
+  async function acessos(url) {
+    const r = await fetch(url, {cache: 'no-store'});
+    if (!r.ok) throw new Error('arquivo');
+    return r.json();
+  }
+
+  async function entrar(urlAcessos, email, senha) {
+    const a = await acessos(urlAcessos);
+    const e = a.u[await idDe(email.trim().toLowerCase())];
+    if (!e) throw new Error('login');
+    const kek = await chaveDaSenha(senha, b64(e.s), a.iter);
+    let bruta;
+    try { bruta = new Uint8Array(await crypto.subtle.decrypt({name: 'AES-GCM', iv: b64(e.i)}, kek, b64(e.k))); }
+    catch (x) { throw new Error('login'); }
+    gravarSessao({email: email.trim().toLowerCase(), k: paraB64(bruta), pub: a.pub});
+  }
+
+  async function abrir(url, sessao) {
+    const r = await fetch(url, {cache: 'no-store'});
+    if (!r.ok) throw new Error('arquivo');
+    const b = new Uint8Array(await r.arrayBuffer());
+    if (new TextDecoder().decode(b.slice(0, 4)) !== 'ENC2') throw new Error('formato');
+    const k = await crypto.subtle.importKey('raw', b64(sessao.k), 'AES-GCM', false, ['decrypt']);
+    let claro;
+    try { claro = await crypto.subtle.decrypt({name: 'AES-GCM', iv: b.slice(4, 16)}, k, b.slice(16)); }
+    catch (e) { throw new Error('sessao'); }
+    return JSON.parse(await descomprimir(claro));
+  }
+
+  function tela(titulo, texto, pedirLogin, urlAcessos, aoEntrar) {
+    const el = document.getElementById('acesso');
+    if (!el) return;
+    el.hidden = false;
+    el.querySelector('h2').textContent = titulo;
+    el.querySelector('p').textContent = texto;
+    const f = el.querySelector('form');
+    if (!f) return;
+    f.hidden = !pedirLogin;
+    if (!pedirLogin || f.dataset.ok) return;
+    f.dataset.ok = '1';
+    const msg = f.querySelector('small'), bt = f.querySelector('button');
+    f.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const email = f.elements.email.value, senha = f.elements.senha.value;
+      if (!email || !senha) { msg.textContent = 'Preencha e-mail e senha.'; return; }
+      bt.disabled = true; bt.textContent = 'Entrando…'; msg.textContent = '';
+      try { await entrar(urlAcessos, email, senha); f.elements.senha.value = ''; await aoEntrar(); }
+      catch (e) { msg.textContent = e.message === 'login' ? 'E-mail ou senha incorretos.' : 'Não foi possível entrar. Tente de novo em instantes.'; }
+      bt.disabled = false; bt.textContent = 'Entrar';
+    });
+    setTimeout(() => f.elements.email.focus(), 50);
+  }
+
+  // Nome para exibir, montado a partir do e-mail (gabriel.silverio@… → Gabriel Silverio).
+  function nomeDe(email) {
+    const local = String(email || '').split('@')[0];
+    const p = local.split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
+    return p.join(' ') || email;
+  }
+
+  function botaoSair(mostrar) {
+    const b = document.querySelector('.portal-nav .sair');
+    if (!b) return;
+    b.hidden = !mostrar;
+    const u = document.querySelector('.portal-nav .usuario');
+    const s = lerSessao();
+    if (u) {
+      u.hidden = !(mostrar && s && s.email);
+      if (!u.hidden) {
+        const nome = nomeDe(s.email);
+        u.title = s.email;
+        u.replaceChildren();
+        const av = document.createElement('i'); av.textContent = nome.split(' ').slice(0, 2).map((w) => w[0]).join('');
+        const t = document.createElement('span'); t.textContent = nome;
+        u.append(av, t);
+      }
+    }
+    b.onclick = () => { gravarSessao(null); location.reload(); };
+  }
+
+  // Devolve os dados abertos, pedindo login se preciso. `aoAbrir` recebe os dados.
+  async function carregar(urlDados, urlAcessos, aoAbrir) {
+    const tentar = async () => {
+      const s = lerSessao();
+      if (!s) {
+        botaoSair(false);
+        tela('Acesso aos BIs da Encaixe', 'Entre com seu e-mail e senha.', true, urlAcessos, tentar);
+        return;
+      }
+      try {
+        const d = await abrir(urlDados, s);
+        document.getElementById('acesso').hidden = true;
+        botaoSair(true);
+        if (aoAbrir) aoAbrir(d);
+      } catch (e) {
+        if (e.message === 'sessao') {
+          gravarSessao(null); botaoSair(false);
+          tela('Entre de novo', 'Os dados foram atualizados desde o seu último acesso. Entre com seu e-mail e senha.', true, urlAcessos, tentar);
+        } else {
+          tela('Não foi possível carregar os dados', 'Tente atualizar a página em alguns minutos.', false);
+        }
+      }
+    };
+    await tentar();
+  }
+
+  return {carregar};
+})();
+</script>
+<style>
+.ini{--navy:#0A2A4E;--blue:#24A6F9;--blue-m:#0F6FB8;--blue-xl:#8FD0FC;--line:#DCEBF8;--fg2:#3A5675;
+  --head:'Barlow Condensed','Segoe UI','Arial Narrow',Arial,sans-serif}
+.ini-band{background:var(--navy);color:#fff;padding:28px 24px}
+.ini-logo{font-family:var(--head);font-weight:800;font-size:22px;letter-spacing:.06em;line-height:1}
+.ini-logo span{display:block;font-weight:600;font-size:11px;letter-spacing:.32em;color:var(--blue-xl);margin-top:4px}
+.ini-band h1{font-family:var(--head);font-size:32px;text-transform:uppercase;margin:18px 0 0}
+.ini-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px;padding:24px;max-width:960px}
+.ini-card{display:block;background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;text-decoration:none;color:var(--navy);box-shadow:0 4px 14px rgba(10,42,78,.05)}
+.ini-card:hover{border-color:var(--blue)}
+.ini-card p{margin:0;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.14em;color:var(--blue-m)}
+.ini-card h2{font-family:var(--head);font-size:26px;margin:6px 0 8px}
+.ini-card span{color:var(--fg2);font-size:14px;line-height:1.5}
+.ini-nota{padding:0 24px 28px;color:var(--fg2);font-size:13px;max-width:900px}
+@media (max-width:640px){.ini-band,.ini-cards,.ini-nota{padding-left:16px;padding-right:16px}}
+</style>
+<div class="ini">
+  <header class="ini-band">
+    <div class="ini-logo">ENCAIXE<span>TRANSPORTES</span></div>
+    <h1>Indicadores de frota</h1>
+  </header>
+  <main>
+    <div class="ini-cards">
+      <a class="ini-card" href="telemetria/"><p>Atualizado todo dia útil</p><h2>Telemetria</h2><span>Média de consumo, não conformidades, rankings de veículos e motoristas e pontuação para a premiação.</span></a>
+      <a class="ini-card" href="metas/"><p>Fechamento mensal</p><h2>Metas de consumo</h2><span>Quem atingiu a meta de km/l do mês, diferença para a meta e diesel acima da meta.</span></a>
+    </div>
+    <p class="ini-nota">O acesso é pessoal: cada pessoa entra com o próprio e-mail e senha. Não compartilhe sua senha; para incluir ou tirar alguém, fale com o administrador dos BIs.</p>
+  </main>
+</div>
+
+<script>EncaixeAcesso.carregar('dados/metas.bin?v=39706feae8', 'dados/acessos.json?v=39706feae8');</script>
+</body>
+</html>
